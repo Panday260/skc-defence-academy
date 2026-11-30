@@ -224,7 +224,602 @@
       ]
     }
   ],
-  "freeTests": [],
+  "freeTests": [
+    {
+      "id": "free_srt_daily_01",
+      "title": "Agniveer Daily SRT Live Mock Test 01 (Phase-2 Special)",
+      "exam": "Airforce Agniveer Vayu",
+      "category": "airforce",
+      "totalMarks": 20,
+      "durationMinutes": 15,
+      "positiveMarks": 1.0,
+      "negativeMarks": 0.25,
+      "instructions": "Daily Situation Reaction Test (SRT) for Airforce Phase-2. Active Window: 10:00 AM to 05:00 PM IST. Live All-India Ranking & Telegram Report enabled.",
+      "isDailyLive": true,
+      "windowStart": "10:00",
+      "windowEnd": "17:00",
+      "badge": "🟢 Daily Live 10 AM - 5 PM",
+      "pdfUrl": "/uploads/pdfs/SRT MOCK 06 (18 NOV 2026) RESULTS.pdf",
+      "questions": [
+        {
+          "id": "srt_q1",
+          "question": "1. You are traveling in an express train and suddenly smoke starts filling your coach. The emergency chain is pulled but does not work. You will...",
+          "options": [
+            "Jump out of the moving train immediately to save yourself.",
+            "Use a wet cloth over face, locate the coach fire extinguisher to tackle the smoke source, alert TTE and calm passengers.",
+            "Start shouting in panic and wait for the train to reach next station.",
+            "Lock yourself inside the train toilet until help arrives."
+          ],
+          "answer": 1,
+          "explanation": "Shows initiative, emotional stability under emergency, active problem-solving and concern for co-passengers (OLQ: Courage & Sense of Responsibility)."
+        },
+        {
+          "id": "srt_q2",
+          "question": "2. While going to the examination center on motorcycle, you witness an accident where an elderly pedestrian is injured and bleeding. You will...",
+          "options": [
+            "Ignore the accident because your exam is more important and you might get late.",
+            "Immediately provide first aid, call 108 ambulance, arrange quick transport with help of locals, and reach your exam on time.",
+            "Stop other people and ask them to help while you leave immediately.",
+            "Call your parents and ask them what to do."
+          ],
+          "answer": 1,
+          "explanation": "Demonstrates high sense of social duty, quick decision making and effective time management."
+        },
+        {
+          "id": "srt_q3",
+          "question": "3. During a high-altitude military trekking expedition, one of your team members develops severe symptoms of acute mountain sickness (AMS). You will...",
+          "options": [
+            "Advise him to sleep it off inside the tent while you continue.",
+            "Immediately initiate descent to lower altitude, administer supplemental oxygen/Diamox, and inform base camp medical officer.",
+            "Force him to keep walking to prove his mental toughness.",
+            "Leave him with his personal kit and proceed to summit."
+          ],
+          "answer": 1,
+          "explanation": "High level of military team leadership, adherence to standard high-altitude SOPs and care for comrades."
+        },
+        {
+          "id": "srt_q4",
+          "question": "4. You are assigned to lead a group project for an upcoming inspection, but two of your key teammates have an ego clash and refuse to cooperate. You will...",
+          "options": [
+            "Complain to the senior officer immediately and ask to replace them.",
+            "Sit with both members individually and together, align them on the common goal, reassign distinct responsibilities, and deliver the project.",
+            "Do all their work yourself without informing anyone.",
+            "Let them fight and blame them if the project fails."
+          ],
+          "answer": 1,
+          "explanation": "Displays strong interpersonal skills, conflict resolution, leadership and goal orientation."
+        },
+        {
+          "id": "srt_q5",
+          "question": "5. In the middle of an important night patrol near the border, your communication set suddenly loses signal and you notice suspicious movement nearby. You will...",
+          "options": [
+            "Panic and immediately fire in all directions blindly.",
+            "Signal the patrol team to take tactical cover, observe and confirm the movement, maintain silent watch, and send a buddy pair to establish comms.",
+            "Abandon your patrol post and run back to base camp.",
+            "Turn on your torchlight and challenge the movement loudly."
+          ],
+          "answer": 1,
+          "explanation": "Reflects tactical patience, alertness, operational discipline and courage under pressure."
+        },
+        {
+          "id": "srt_q6",
+          "question": "6. While returning from college late at night, you notice a fire breaking out in a grocery shop in your neighborhood. You will...",
+          "options": [
+            "Record a video for social media and share it in local groups.",
+            "Immediately raise alarm, call fire brigade (101) & police, switch off main electric supply if safe, and assist neighbors with sand and water buckets.",
+            "Wait for shop owner to arrive before doing anything.",
+            "Walk past quietly as it is not your property."
+          ],
+          "answer": 1,
+          "explanation": "Exemplary civic responsibility, quick initiative and situational response."
+        },
+        {
+          "id": "srt_q7",
+          "question": "7. You prepared thoroughly for the SSB interview for 6 months, but in the conference you are recommended to improve and not selected. You will...",
+          "options": [
+            "Blame the assessors and decide never to appear for defence exams again.",
+            "Objectively introspect your performance, identify weaknesses in screening/psych/interview, work with discipline, and clear next attempt.",
+            "Fall into depression and isolate yourself from friends.",
+            "File a complaint demanding re-evaluation of marks."
+          ],
+          "answer": 1,
+          "explanation": "Shows high emotional resilience, positive outlook, determination and mental stamina (OLQ: Stamina & Determination)."
+        },
+        {
+          "id": "srt_q8",
+          "question": "8. You are appointed captain of your academy basketball team and your team is trailing by 10 points in the final quarter. You will...",
+          "options": [
+            "Accept defeat and substitute junior players to finish the match.",
+            "Call a quick tactical timeout, boost team morale, switch to high-intensity man-to-man defense, and execute aggressive counter-attacks to win.",
+            "Blame the referee for biased decisions.",
+            "Leave the court in frustration."
+          ],
+          "answer": 1,
+          "explanation": "True commander spirit, motivational leadership and tactical adaptability under adversity."
+        },
+        {
+          "id": "srt_q9",
+          "question": "9. You witness your close friend and roommate cheating in the semester examination. You will...",
+          "options": [
+            "Help him cheat further by showing your own paper.",
+            "Privately confront him after the exam, explain the serious consequences on his character and career, and advise him to prepare honestly.",
+            "Blackmail him for personal favors later.",
+            "Publicly humiliate him in front of the entire class during the exam."
+          ],
+          "answer": 1,
+          "explanation": "Demonstrates upright moral integrity, constructive peer guidance and ethical courage."
+        },
+        {
+          "id": "srt_q10",
+          "question": "10. In a flood-affected village, you are in charge of distributing food relief packets, but a chaotic crowd tries to loot the relief truck. You will...",
+          "options": [
+            "Drive the truck away and cancel the distribution entirely.",
+            "Use a megaphone to calm the crowd, form orderly queues with the help of local village elders and volunteers, and ensure fair distribution.",
+            "Order use of harsh physical force against the hungry villagers.",
+            "Distribute all packets to the strongest people in front."
+          ],
+          "answer": 1,
+          "explanation": "Displays crowd control capability, empathy, authoritative yet compassionate leadership."
+        },
+        {
+          "id": "srt_q11",
+          "question": "11. During a field training exercise, your compass breaks and your patrol gets disoriented in dense forest at nightfall. You will...",
+          "options": [
+            "Stop moving and wait for search team next morning without taking precautions.",
+            "Use celestial navigation (Pole Star / constellations), check topographical landmark memory, set up a secure defensive perimeter, and navigate accurately.",
+            "Split the squad in 4 different directions to find way.",
+            "Light a massive fire in dense dry forest without clearing perimeter."
+          ],
+          "answer": 1,
+          "explanation": "Demonstrates presence of mind, practical survival skills and sound military judgment."
+        },
+        {
+          "id": "srt_q12",
+          "question": "12. You are travelling in a remote area and your phone battery dies while your bus breaks down due to engine failure in desolate terrain. You will...",
+          "options": [
+            "Start crying in despair and sit hopelessly.",
+            "Assist the bus conductor in inspecting engine basics, organize passengers in a sheltered safe spot, and flag passing vehicles for assistance.",
+            "Wander alone into the unknown jungle searching for signal.",
+            "Argue aggressively with the bus driver."
+          ],
+          "answer": 1,
+          "explanation": "Resourcefulness, calm leadership and supportive attitude in unexpected crises."
+        },
+        {
+          "id": "srt_q13",
+          "question": "13. Your senior officer gives you an operational task that you believe is based on outdated ground information. You will...",
+          "options": [
+            "Refuse the order disrespectfully in front of troops.",
+            "Politely request a brief one-on-one session, present the verified latest ground facts and proposed alternatives, and carry out the final decision loyally.",
+            "Follow the order blindly knowing it could fail.",
+            "Spread rumors among jawans about the officer's bad planning."
+          ],
+          "answer": 1,
+          "explanation": "High professional competence, respectful assertiveness, loyalty to mission and chain of command."
+        },
+        {
+          "id": "srt_q14",
+          "question": "14. A sudden electrical short circuit sparks in your hostel dormitory while fellow students are asleep. You will...",
+          "options": [
+            "Run out quietly to save yourself without waking others.",
+            "Immediately shout to wake everyone, switch off the main circuit breaker (MCB), use dry chemical extinguisher/sand, and evacuate everyone calmly.",
+            "Pour a bucket of water directly onto the live wire short circuit.",
+            "Hide under the bed."
+          ],
+          "answer": 1,
+          "explanation": "Quick reflex, sound scientific safety knowledge (no water on electrical fire) and protective instincts."
+        },
+        {
+          "id": "srt_q15",
+          "question": "15. You are selected for both Indian Airforce Flying Branch and a high-paying corporate software job in MNC. You will...",
+          "options": [
+            "Choose the corporate job purely for money.",
+            "Join the Indian Air Force with passion and pride, fulfilling your dream to serve the nation in uniform with honor.",
+            "Remain confused and let others make the decision for you.",
+            "Try to work both jobs simultaneously in secret."
+          ],
+          "answer": 1,
+          "explanation": "Clear sense of purpose, patriotism and passion for defence services."
+        },
+        {
+          "id": "srt_q16",
+          "question": "16. While swimming in a river with friends, one of your friends gets caught in a strong whirlpool current and cries for help. You will...",
+          "options": [
+            "Jump in directly without thinking and get caught in the whirlpool too.",
+            "Extend a long bamboo stick or throw a floating tube/rope from the bank, alert nearby fishermen, and pull him to safety tactically.",
+            "Run away in fear of getting blamed.",
+            "Stand on the bank and shout without taking any action."
+          ],
+          "answer": 1,
+          "explanation": "Shows intelligent courage (using equipment/leverage rather than drowning oneself) and rapid rescue response."
+        },
+        {
+          "id": "srt_q17",
+          "question": "17. You are travelling in a bus and notice a passenger secretly pickpocketing a sleeping elderly gentleman's wallet. You will...",
+          "options": [
+            "Look the other way to avoid trouble.",
+            "Confront and catch the pickpocket red-handed with the help of co-passengers, recover the wallet, and hand him over to police at next stop.",
+            "Demand a cut of the stolen money.",
+            "Start shouting after the pickpocket gets off the bus."
+          ],
+          "answer": 1,
+          "explanation": "Social courage, moral backbone and decisive public action."
+        },
+        {
+          "id": "srt_q18",
+          "question": "18. On the morning of your important NDA/Airforce entrance exam, your father suddenly falls ill with fever. You will...",
+          "options": [
+            "Skip the exam and sit at home doing nothing.",
+            "Immediately arrange medication and medical care through family doctor/relatives to ensure father is safe and looked after, and then appear in exam with focus.",
+            "Leave for the exam without informing anyone about your father's condition.",
+            "Blame your father for ruining your career."
+          ],
+          "answer": 1,
+          "explanation": "Filial devotion, practical delegation under pressure and mental balance."
+        },
+        {
+          "id": "srt_q19",
+          "question": "19. During Group Discussion (GD) in Airforce Phase-2, two aggressive candidates shout and interrupt you whenever you try to speak. You will...",
+          "options": [
+            "Start shouting louder and use offensive language.",
+            "Maintain composure, wait for a natural pause, politely address the group with a strong, logical point that synthesizes both views, and steer discussion positively.",
+            "Remain completely silent and give up speaking.",
+            "Complain to the assessor during the discussion."
+          ],
+          "answer": 1,
+          "explanation": "Exceptional group influence, mature communication, patience and tact under provocation."
+        },
+        {
+          "id": "srt_q20",
+          "question": "20. You discover that your unit's emergency vehicle has a punctured tire just when an urgent casualty evacuation call is received. You will...",
+          "options": [
+            "Report inability to move and cancel the evacuation.",
+            "Mobilize the team to change the spare tire in record 4 minutes while simultaneously calling a standby vehicle, ensuring no time is lost.",
+            "Wait for the mechanic to arrive during his regular duty hours.",
+            "Push the casualty on foot without attempting vehicle fix."
+          ],
+          "answer": 1,
+          "explanation": "Unstoppable mission orientation, rapid physical action and redundant problem-solving."
+        }
+      ]
+    },
+    {
+      "id": "free_ca_daily_01",
+      "title": "Daily Defence & National Current Affairs Live Mock Test",
+      "exam": "Airforce RAGA / Navy SSR",
+      "category": "airforce",
+      "totalMarks": 15,
+      "durationMinutes": 15,
+      "positiveMarks": 1.0,
+      "negativeMarks": 0.25,
+      "instructions": "Daily Defence Current Affairs CBT Mock Test. Active Window: 10:00 AM to 05:00 PM IST. Ranked on real-time leaderboard.",
+      "isDailyLive": true,
+      "windowStart": "10:00",
+      "windowEnd": "17:00",
+      "badge": "🟢 Daily Live 10 AM - 5 PM",
+      "pdfUrl": "/uploads/pdfs/ca_weekly_jan_w1.pdf",
+      "questions": [
+        {
+          "id": "ca_q1",
+          "question": "1. Who is the current Chief of Defence Staff (CDS) of the Indian Armed Forces?",
+          "options": [
+            "General Anil Chauhan",
+            "General Upendra Dwivedi",
+            "Admiral Dinesh Tripathi",
+            "Air Chief Marshal A.P. Singh"
+          ],
+          "answer": 0,
+          "explanation": "General Anil Chauhan is the second Chief of Defence Staff of the Indian Armed Forces."
+        },
+        {
+          "id": "ca_q2",
+          "question": "2. DRDO successfully flight-tested the indigenously developed VSHORADS missile system. What does VSHORADS stand for?",
+          "options": [
+            "Very Short Range Air Defence System",
+            "Variable Surface High Operational Radar System",
+            "Vertical Short Range Anti-Drone Shield",
+            "Vessel Surface Heavy Ocean Radar Air Detection"
+          ],
+          "answer": 0,
+          "explanation": "VSHORADS stands for Very Short Range Air Defence System, developed by DRDO for frontline air defence."
+        },
+        {
+          "id": "ca_q3",
+          "question": "3. What is the code name of the biennial pan-India coastal defence exercise conducted by the Indian Navy and Coast Guard?",
+          "options": [
+            "Exercise Sea Vigil",
+            "Exercise Malabar",
+            "Exercise Sagar Kavach",
+            "Operation Varuna"
+          ],
+          "answer": 0,
+          "explanation": "Exercise 'Sea Vigil' is India's premier national coastal defence readiness exercise along all 7,516 km coastline."
+        },
+        {
+          "id": "ca_q4",
+          "question": "4. Which Indian Naval Ship is India's second indigenously built Arihant-class nuclear ballistic missile submarine (SSBN)?",
+          "options": [
+            "INS Arighat",
+            "INS Chakra",
+            "INS Kalvari",
+            "INS Vikrant"
+          ],
+          "answer": 0,
+          "explanation": "INS Arighat (S3) is India's second nuclear-powered ballistic missile submarine enhancing the nuclear triad."
+        },
+        {
+          "id": "ca_q5",
+          "question": "5. The Indian Army declared the year 2026 as the 'Year of _____'.",
+          "options": [
+            "Networking & Data Centricity",
+            "Technology Absorption",
+            "Self Reliance (Atmanirbharta)",
+            "Joint Logistics"
+          ],
+          "answer": 0,
+          "explanation": "Indian Army declared 2026 as the 'Year of Networking & Data Centricity' for modern C4ISR operations."
+        },
+        {
+          "id": "ca_q6",
+          "question": "6. Air Chief Marshal Amar Preet Singh took charge as the Chief of the Air Staff of IAF. Which number CAS is he?",
+          "options": [
+            "28th Chief of the Air Staff",
+            "26th Chief of the Air Staff",
+            "25th Chief of the Air Staff",
+            "30th Chief of the Air Staff"
+          ],
+          "answer": 0,
+          "explanation": "Air Chief Marshal Amar Preet Singh took charge as the 28th Chief of the Air Staff of the Indian Air Force."
+        },
+        {
+          "id": "ca_q7",
+          "question": "7. Where is the College of Air Warfare (CAW) located?",
+          "options": [
+            "Secunderabad (Telangana)",
+            "Dundigal (Hyderabad)",
+            "Bengaluru (Karnataka)",
+            "Tambaram (Chennai)"
+          ],
+          "answer": 0,
+          "explanation": "The College of Air Warfare (CAW) of the IAF is located at Secunderabad, Telangana."
+        },
+        {
+          "id": "ca_q8",
+          "question": "8. Which light tank has been indigenously designed by DRDO & L&T for high-altitude mountain warfare along the LAC in Ladakh?",
+          "options": [
+            "Zorawar",
+            "Arjun Mk-1A",
+            "Bhishma T-90",
+            "K9 Vajra"
+          ],
+          "answer": 0,
+          "explanation": "Zorawar is the 25-tonne indigenous light tank designed specifically for rapid mountain deployment in Ladakh."
+        },
+        {
+          "id": "ca_q9",
+          "question": "9. Exercise 'MALABAR' is a multilateral naval exercise conducted between India and which group of countries?",
+          "options": [
+            "Quad Nations (USA, Japan, Australia)",
+            "BRICS Nations",
+            "ASEAN Nations",
+            "NATO Partners"
+          ],
+          "answer": 0,
+          "explanation": "Exercise MALABAR brings together the navies of India, USA, Japan, and Australia (Quad)."
+        },
+        {
+          "id": "ca_q10",
+          "question": "10. In which state is the strategic Sela Tunnel located, constructed by BRO at an altitude above 13,000 feet?",
+          "options": [
+            "Arunachal Pradesh",
+            "Sikkim",
+            "Ladakh",
+            "Himachal Pradesh"
+          ],
+          "answer": 0,
+          "explanation": "The Sela Tunnel in Arunachal Pradesh provides all-weather connectivity to Tawang near the LAC."
+        },
+        {
+          "id": "ca_q11",
+          "question": "11. What is the motto of the Indian Air Force (IAF)?",
+          "options": [
+            "Touch the Sky with Glory (Nabhaḥ-Spṛśaṁ Dīptam)",
+            "Shaṁ No Varuṇaḥ",
+            "Service Before Self",
+            "Valour and Wisdom"
+          ],
+          "answer": 0,
+          "explanation": "The motto of the Indian Air Force is 'Nabhaḥ-Spṛśaṁ Dīptam' (Touch the Sky with Glory), taken from Bhagavad Gita Chapter 11."
+        },
+        {
+          "id": "ca_q12",
+          "question": "12. Which Indian state houses the naval base INS Kadamba (Project Seabird), one of the largest naval bases in Asia?",
+          "options": [
+            "Karwar (Karnataka)",
+            "Visakhapatnam (Andhra Pradesh)",
+            "Kochi (Kerala)",
+            "Port Blair (Andaman & Nicobar)"
+          ],
+          "answer": 0,
+          "explanation": "Project Seabird (INS Kadamba) is located in Karwar, Karnataka."
+        },
+        {
+          "id": "ca_q13",
+          "question": "13. What is the range of the BrahMos Extended Range (ER) supersonic cruise missile?",
+          "options": [
+            "450 to 500 km",
+            "290 km",
+            "800 km",
+            "1,000 km"
+          ],
+          "answer": 0,
+          "explanation": "The BrahMos Extended Range (ER) missile has an operational strike range of approximately 450 to 500 km."
+        },
+        {
+          "id": "ca_q14",
+          "question": "14. Who is the head of the Defence Acquisition Council (DAC)?",
+          "options": [
+            "Union Defence Minister",
+            "Prime Minister of India",
+            "Chief of Defence Staff",
+            "Finance Minister"
+          ],
+          "answer": 0,
+          "explanation": "The Defence Acquisition Council (DAC) is chaired by the Union Defence Minister of India."
+        },
+        {
+          "id": "ca_q15",
+          "question": "15. Which Indian Air Force transport aircraft fleet played a key role in Operation Ajay and international humanitarian airlifts?",
+          "options": [
+            "C-17 Globemaster III & C-130J Super Hercules",
+            "An-32 only",
+            "IL-76 only",
+            "Dornier 228 only"
+          ],
+          "answer": 0,
+          "explanation": "IAF's heavy-lift C-17 Globemaster III and tactical C-130J Super Hercules are the backbones of national strategic airlifts."
+        }
+      ]
+    },
+    {
+      "id": "free_eng_daily_01",
+      "title": "Airforce Agniveer English Grammar & Vocab Daily Live Mock",
+      "exam": "Airforce Agniveer Vayu",
+      "category": "airforce",
+      "totalMarks": 10,
+      "durationMinutes": 10,
+      "positiveMarks": 1.0,
+      "negativeMarks": 0.25,
+      "instructions": "Daily English Vocabulary, Grammar & Comprehension Live Mock Test. Active Window: 10:00 AM to 05:00 PM IST.",
+      "isDailyLive": true,
+      "windowStart": "10:00",
+      "windowEnd": "17:00",
+      "badge": "🟢 Daily Live 10 AM - 5 PM",
+      "pdfUrl": "",
+      "questions": [
+        {
+          "id": "eng_q1",
+          "question": "1. Identify the correctly spelt word:",
+          "options": [
+            "Lieutenant",
+            "Lieutennant",
+            "Leutenant",
+            "Lieutnant"
+          ],
+          "answer": 0,
+          "explanation": "The correct spelling is 'Lieutenant'."
+        },
+        {
+          "id": "eng_q2",
+          "question": "2. Choose the synonym for 'CANDID':",
+          "options": [
+            "Frank and Outspoken",
+            "Deceitful",
+            "Secretive",
+            "Arrogant"
+          ],
+          "answer": 0,
+          "explanation": "'Candid' means truthful and straightforward; frank."
+        },
+        {
+          "id": "eng_q3",
+          "question": "3. Choose the antonym for 'OBSTINATE':",
+          "options": [
+            "Flexible / Yielding",
+            "Stubborn",
+            "Rigid",
+            "Adamant"
+          ],
+          "answer": 0,
+          "explanation": "'Obstinate' means stubbornly refusing to change one's opinion. Its antonym is flexible or yielding."
+        },
+        {
+          "id": "eng_q4",
+          "question": "4. Fill in the blank with appropriate preposition: 'He has been suffering from fever _____ Monday.'",
+          "options": [
+            "since",
+            "for",
+            "from",
+            "by"
+          ],
+          "answer": 0,
+          "explanation": "We use 'since' for a specific point in time in perfect continuous tenses."
+        },
+        {
+          "id": "eng_q5",
+          "question": "5. One word substitution: 'A person who loves and supports his country and is ready to defend it.'",
+          "options": [
+            "Patriot",
+            "Traitor",
+            "Mercenary",
+            "Martyr"
+          ],
+          "answer": 0,
+          "explanation": "A patriot is a person who vigorously supports their country and is prepared to defend it."
+        },
+        {
+          "id": "eng_q6",
+          "question": "6. Change the Voice: 'The commander gave the order.'",
+          "options": [
+            "The order was given by the commander.",
+            "The order is given by the commander.",
+            "The commander had given the order.",
+            "The order has been given by the commander."
+          ],
+          "answer": 0,
+          "explanation": "Simple past active 'gave' changes to 'was given' in passive voice."
+        },
+        {
+          "id": "eng_q7",
+          "question": "7. Change into Indirect Speech: He said to me, 'Where are you going?'",
+          "options": [
+            "He asked me where I was going.",
+            "He asked me that where was I going.",
+            "He told me where you were going.",
+            "He enquired where am I going."
+          ],
+          "answer": 0,
+          "explanation": "Interrogative sentences with 'wh-' do not use 'that'; word order changes to assertive: 'where I was going'."
+        },
+        {
+          "id": "eng_q8",
+          "question": "8. Idiom meaning: 'To burn the candle at both ends'",
+          "options": [
+            "To overwork oneself and exhaust energy from morning till night",
+            "To waste candle wax",
+            "To celebrate lavishly",
+            "To be very stingy"
+          ],
+          "answer": 0,
+          "explanation": "'To burn the candle at both ends' means to work extremely hard and go to bed late and wake up early."
+        },
+        {
+          "id": "eng_q9",
+          "question": "9. Error Spotting: Neither the captain (A) / nor the soldiers (B) / was present in the parade ground (C) / No error (D)",
+          "options": [
+            "Part (C) - 'was present' should be 'were present'",
+            "Part (A) - Neither the captain",
+            "Part (B) - nor the soldiers",
+            "Part (D) - No error"
+          ],
+          "answer": 0,
+          "explanation": "Rule of proximity: In 'neither... nor', the verb agrees with the nearer subject ('soldiers' is plural -> 'were present')."
+        },
+        {
+          "id": "eng_q10",
+          "question": "10. Select the correct collective noun: 'A _____ of soldiers marched across the border.'",
+          "options": [
+            "regiment / contingent",
+            "flock",
+            "pack",
+            "school"
+          ],
+          "answer": 0,
+          "explanation": "A 'regiment', 'contingent', or 'troop' is used for soldiers."
+        }
+      ]
+    }
+  ],
   "paidTestSeries": [
     {
       "id": "pts_airforce",

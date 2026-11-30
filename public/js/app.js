@@ -371,6 +371,32 @@ const App = {
       btn.classList.toggle('active', btn.dataset.view === viewName);
     });
 
+    // Ping traffic analytics
+    try {
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      const sectionLabels = {
+        'home': 'Home',
+        'current-affairs': 'Current Affairs',
+        'phase2': 'Phase-2 (GD & SRT)',
+        'free-test-series': 'Free Test Series',
+        'paid-courses': 'Paid Courses',
+        'paid-test-series': 'Paid Test Series',
+        'our-selections': 'Our Selections',
+        'ebooks': 'E-Books',
+        'pyq-pdfs': 'PYQ Papers',
+        'syllabus': 'Syllabus',
+        'admin-panel': 'Admin Panel'
+      };
+      fetch('/api/traffic/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: sectionLabels[viewName] || viewName,
+          device: isMobile ? 'Mobile' : 'Desktop'
+        })
+      }).catch(() => {});
+    } catch (_) {}
+
     this.renderActiveView();
   },
 
@@ -966,6 +992,16 @@ const App = {
       folderIcon = '🎖️';
     }
 
+    // Calculate Indian Standard Time (IST) 10:00 AM - 05:00 PM Window
+    const now = new Date();
+    const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
+    const ist = new Date(utc + (3600000 * 5.5));
+    const currentMins = ist.getHours() * 60 + ist.getMinutes();
+    const isLive = currentMins >= 600 && currentMins < 1020;
+    const isUpcoming = currentMins < 600;
+    const isClosed = currentMins >= 1020;
+    const istTimeStr = ist.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
     if (navContainer) {
       navContainer.innerHTML = `
         <button class="folder-tab-btn ${activeCat === 'all' ? 'active' : ''}" onclick="App.selectFreeTestCategory('all')">
@@ -996,8 +1032,37 @@ const App = {
       `;
     }
 
+    // Top Daily 10 AM - 5 PM Live Window Banner
+    let bannerHtml = `
+      <div style="grid-column: 1 / -1; background:linear-gradient(135deg, ${isLive ? '#064e3b 0%, #065f46 60%, #047857 100%' : (isUpcoming ? '#0f172a 0%, #1e293b 100%' : '#450a0a 0%, #7f1d1d 100%')}); border:1.5px solid ${isLive ? '#34d399' : (isUpcoming ? '#38bdf8' : '#f87171')}; border-radius:14px; padding:1.25rem 1.4rem; color:#fff; box-shadow:0 8px 24px rgba(0,0,0,0.12); margin-bottom:0.75rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+          <div>
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem; flex-wrap:wrap;">
+              <span class="batch-badge" style="background:${isLive ? '#10b981' : (isUpcoming ? '#0284c7' : '#ef4444')}; color:#fff; font-weight:800; font-size:0.75rem;">
+                ${isLive ? '🟢 LIVE TEST WINDOW OPEN' : (isUpcoming ? '⏳ UPCOMING TODAY (STARTS AT 10:00 AM)' : '🔒 TODAY\'S LIVE WINDOW CLOSED (CLOSED AT 5:00 PM)')}
+              </span>
+              <span style="font-size:0.8rem; color:#e2e8f0; font-weight:600;">
+                ⏰ Daily Window: 10:00 AM to 05:00 PM IST (Current Time: ${istTimeStr})
+              </span>
+            </div>
+            <h3 style="font-size:1.35rem; font-weight:900; margin:0 0 0.25rem 0; color:#fff;">
+              ${isLive ? '🔥 Daily All-India Free Mock Test is LIVE!' : (isUpcoming ? '⏰ Daily Mock Test starts today at 10:00 AM IST' : '🏆 Today\'s Test Window Closed — Results & Rankings Ready')}
+            </h3>
+            <p style="margin:0; font-size:0.85rem; color:#cbd5e1; max-width:680px; line-height:1.4;">
+              ${isLive ? 'Attempt between 10:00 AM and 05:00 PM to secure your All-India Rank! Scores and rankings are shared on Telegram.' : (isUpcoming ? 'Prepare your notes! The competitive window will open at 10:00 AM sharp and close at 5:00 PM.' : 'The competitive test window closed at 5:00 PM. Check your official ranking below or attempt in practice mode.')}
+            </p>
+          </div>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+            <button class="btn btn-primary" style="background:#f59e0b; border-color:#f59e0b; color:#0a192f; font-weight:800; font-size:0.85rem; padding:0.55rem 1.15rem;" onclick="App.openLeaderboardModal('free_srt_daily_01')">
+              🏆 View Today\'s Leaderboard
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
     if (filtered.length === 0) {
-      container.innerHTML = `
+      container.innerHTML = bannerHtml + `
         <div class="empty-folder-box" style="grid-column: 1 / -1;">
           <div style="font-size:2.5rem; margin-bottom:0.5rem;">📝</div>
           <h4 style="font-size:1.15rem; color:#0a192f; margin-bottom:0.35rem;">No Free Tests In This Folder Yet</h4>
@@ -1011,41 +1076,94 @@ const App = {
     }
 
     const isAdmin = !!(this.state.user && this.state.user.role === 'admin');
-    container.innerHTML = filtered.map(test => `
-      <div class="content-card">
-        <div class="content-card-body">
-          <span class="batch-badge" style="background:#dcfce7; color:#15803d;">Free Access • ${test.exam}</span>
-          <h3>${test.title}</h3>
-          <p>${test.instructions}</p>
-          <ul class="card-meta-list">
-            <li><span>📊</span> Total Questions: <strong>${test.questions ? test.questions.length : 30}</strong></li>
-            <li><span>⏱️</span> Duration: <strong>${test.durationMinutes} Minutes</strong></li>
-            <li><span>🎯</span> Marking: <strong>+${test.positiveMarks} / -${test.negativeMarks}</strong></li>
-            <li><span>📄</span> PDF Mode Enabled (Download Question Paper with Watermark)</li>
-          </ul>
-          <div style="display:flex; gap:0.5rem; margin-top:1rem; flex-wrap:wrap;">
-            <button class="btn btn-primary" style="flex:1;" onclick="${test.htmlUrl ? `App.launchHtmlQuiz('${test.htmlUrl}', '${(test.title || 'Free Test').replace(/'/g, "\\'")}')` : `App.launchTest('${test.id}')`}">
-              ▶ Start Online CBT
-            </button>
+    container.innerHTML = bannerHtml + filtered.map(test => `
+      <div class="content-card" style="border:1.5px solid #bfdbfe; border-radius:14px; box-shadow:0 4px 14px rgba(0,0,0,0.06); display:flex; flex-direction:column; background:#fff; overflow:hidden;">
+        <div class="content-card-body" style="padding:1.25rem; display:flex; flex-direction:column; height:100%;">
+          
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.5rem; flex-wrap:wrap;">
+            <span class="batch-badge" style="background:${isLive ? '#dcfce7' : '#f1f5f9'}; color:${isLive ? '#15803d' : '#475569'}; font-weight:800; font-size:0.75rem;">
+              ${isLive ? '🟢 LIVE NOW (10 AM - 5 PM)' : (isClosed ? '🔒 WINDOW CLOSED' : '⏳ STARTS 10:00 AM')}
+            </span>
+            <span style="font-size:0.75rem; color:#64748b; font-weight:600;">
+              Free Access • ${test.exam}
+            </span>
+          </div>
+
+          <h3 style="font-size:1.15rem; color:#0a192f; margin:0.35rem 0 0.5rem 0; font-weight:800; line-height:1.35;">
+            ${test.title}
+          </h3>
+
+          <p style="margin:0 0 0.75rem 0; font-size:0.83rem; color:#475569; line-height:1.4;">
+            ${test.instructions || 'Standard Airforce & Defence exam rules apply. Complete within time limit.'}
+          </p>
+
+          <div style="display:flex; gap:0.6rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.4rem 0.65rem; margin-bottom:0.85rem; font-size:0.78rem; color:#334155; flex-wrap:wrap;">
+            <span>📊 <strong>${test.questions ? test.questions.length : 20} Qs</strong></span>
+            <span>⏱️ <strong>${test.durationMinutes || 15} Mins</strong></span>
+            <span>🎯 <strong>+${test.positiveMarks || 1} / -${test.negativeMarks || 0.25}</strong></span>
+            <span>🏆 <strong>All-India Ranking</strong></span>
+          </div>
+
+          <div style="margin-top:auto; display:flex; flex-direction:column; gap:0.5rem;">
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button class="btn btn-primary" style="flex:1; min-width:140px; font-weight:800; font-size:0.85rem; padding:0.55rem; background:#0284c7; border-color:#0284c7;" onclick="App.startDailyLiveTest('${test.id}')">
+                ${isLive ? '🚀 Attempt Live Test' : (isClosed ? '📝 Practice in Review Mode' : '▶ Start Test')}
+              </button>
+              <button class="btn btn-defence" style="flex:1; min-width:130px; font-weight:700; font-size:0.82rem; padding:0.55rem;" onclick="App.openLeaderboardModal('${test.id}')">
+                🏆 View Leaderboard
+              </button>
+            </div>
+
             ${test.pdfUrl ? `
-              <button class="btn btn-outline" style="padding:0.6rem 0.85rem;" title="Download PDF Question Paper" onclick="App.downloadWatermarkedPdf('${test.pdfUrl}')">
-                ⬇ PDF Paper
+              <button class="btn btn-outline" style="width:100%; font-size:0.8rem; padding:0.35rem;" onclick="App.downloadWatermarkedPdf('${test.pdfUrl}')">
+                ⬇ Download Solved Question Paper PDF
               </button>
             ` : ''}
+
+            ${isAdmin ? `
+              <div style="display:flex; gap:0.5rem; margin-top:0.4rem; border-top:1px dashed #e2e8f0; padding-top:0.5rem;">
+                <button class="btn btn-outline" style="flex:1; font-size:0.78rem; padding:0.3rem;" onclick="App.openEditModal('free-test', '${test.id}')">
+                  ✏️ Edit
+                </button>
+                <button class="btn btn-outline" style="flex:1; font-size:0.78rem; padding:0.3rem; color:#dc2626; border-color:#fca5a5;" onclick="App.deleteSectionItem('free-test', '${test.id}')">
+                  🗑️ Delete
+                </button>
+              </div>
+            ` : ''}
           </div>
-          ${isAdmin ? `
-          <div style="display:flex; gap:0.5rem; margin-top:0.6rem; border-top:1px dashed #e2e8f0; padding-top:0.6rem;">
-            <button class="btn btn-outline" style="flex:1; font-size:0.8rem; padding:0.35rem;" onclick="App.openEditModal('free-test', '${test.id}')">
-              ✏️ Edit
-            </button>
-            <button class="btn btn-outline" style="flex:1; font-size:0.8rem; padding:0.35rem; color:#dc2626; border-color:#fca5a5;" onclick="App.deleteSectionItem('free-test', '${test.id}')">
-              🗑️ Delete
-            </button>
-          </div>
-          ` : ''}
+
         </div>
       </div>
     `).join('');
+  },
+
+  startDailyLiveTest(testId) {
+    const test = (this.state.freeTests || []).find(t => t.id === testId) ||
+                 this.state.paidTestSeries.flatMap(s => s.tests || []).find(t => t.id === testId);
+    if (!test) return alert('Test not found');
+
+    let studentName = (this.state.user && this.state.user.name) || localStorage.getItem('skc_student_name');
+    let studentPhone = (this.state.user && this.state.user.phone) || localStorage.getItem('skc_student_phone');
+
+    if (!studentName || studentName === 'Aspirant' || !studentPhone) {
+      const enteredName = prompt('Enter your Full Name for All-India Leaderboard Ranking:\n(अपना नाम दर्ज करें ताकि आपका रिजल्ट ऑल-इंडिया रैंकिंग में दिखे):', studentName || '');
+      if (!enteredName || !enteredName.trim()) {
+        alert('Name is required to participate in the ranking / नाम दर्ज करना अनिवार्य है।');
+        return;
+      }
+      const enteredPhone = prompt('Enter your 10-digit Mobile Number:\n(अपना 10 अंकों का मोबाइल नंबर दर्ज करें):', studentPhone || '');
+      if (!enteredPhone || enteredPhone.replace(/\D/g, '').length < 10) {
+        alert('Valid 10-digit mobile number is required / 10 अंकों का मोबाइल नंबर अनिवार्य है।');
+        return;
+      }
+
+      studentName = enteredName.trim();
+      studentPhone = enteredPhone.replace(/\D/g, '');
+      localStorage.setItem('skc_student_name', studentName);
+      localStorage.setItem('skc_student_phone', studentPhone);
+    }
+
+    this.launchTest(testId);
   },
 
   launchTest(testId) {
@@ -1077,7 +1195,7 @@ const App = {
             <span>out of ${result.maxMarks}</span>
           </div>
           <p style="color:#e2e8f0; font-size:0.95rem;">
-            Estimated All-India Rank: <strong style="color:#f59e0b;">#${result.rank}</strong> • Percentile: <strong style="color:#38bdf8;">${result.percentile}%</strong>
+            Live All-India Rank: <strong id="cbt-live-air-rank" style="color:#f59e0b;">#${result.rank}</strong> <span id="cbt-live-total-participants" style="font-size:0.85rem; color:#94a3b8;"></span> • Percentile: <strong style="color:#38bdf8;">${result.percentile}%</strong>
           </p>
         </div>
 
@@ -1149,9 +1267,18 @@ const App = {
           }).join('')}
         </div>
 
-        <div style="text-align:center; margin-top:2rem;">
-          <button class="btn btn-primary" onclick="App.navigateTo('home')">
-            ← Back to Home Dashboard
+        <div style="display:flex; justify-content:center; gap:0.75rem; margin-top:2rem; flex-wrap:wrap;">
+          <button class="btn btn-primary" style="background:#0284c7; border-color:#0284c7; font-weight:800;" onclick="App.openLeaderboardModal('${result.testId}')">
+            🏆 View Today's All-India Leaderboard
+          </button>
+          <button class="btn btn-primary" style="background:#16a34a; border-color:#16a34a; font-weight:800;" onclick="App.copyTelegramResult('${result.testId}')">
+            📋 Share My Score on Telegram
+          </button>
+          <button class="btn btn-outline" onclick="App.navigateTo('free-test-series')">
+            ← Return to Free Tests
+          </button>
+          <button class="btn btn-outline" onclick="App.navigateTo('home')">
+            🏠 Home Dashboard
           </button>
         </div>
       </div>
@@ -4591,6 +4718,492 @@ ${eb.previewText || 'Sample preview chapter...'}
           </div>
         `}
       `;
+    } else if (tabName === 'traffic') {
+      this.renderAdminTrafficTab(pane);
+    } else if (tabName === 'leaderboards') {
+      this.renderAdminLeaderboardsTab(pane);
+    }
+  },
+
+  async renderAdminTrafficTab(pane) {
+    pane.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.25rem;">
+        <div>
+          <h3 style="font-size:1.35rem; color:#0a192f; margin:0; font-weight:800;">
+            📈 Live Website Traffic & Visitor Analytics
+          </h3>
+          <p style="margin:0.2rem 0 0 0; font-size:0.85rem; color:#64748b;">
+            Real-time tracking of students visiting SKC Defence Academy platform
+          </p>
+        </div>
+        <button class="btn btn-primary" onclick="App.switchAdminTab('traffic')" style="font-size:0.82rem; padding:0.4rem 0.9rem;">
+          🔄 Refresh Live Traffic
+        </button>
+      </div>
+
+      <div id="admin-traffic-content">
+        <div style="text-align:center; padding:2rem; color:#64748b;">⏳ Loading live traffic metrics...</div>
+      </div>
+    `;
+
+    try {
+      const pin = localStorage.getItem('skc_admin_pin') || 'skcadmin2026';
+      const res = await fetch('/api/admin/traffic', {
+        headers: { 'x-admin-pin': pin }
+      }).then(r => r.json());
+
+      if (!res.success) throw new Error(res.message);
+      const data = res.data;
+
+      const contentEl = document.getElementById('admin-traffic-content');
+      if (!contentEl) return;
+
+      const mobileCount = (data.deviceStats && data.deviceStats.Mobile) || 0;
+      const desktopCount = (data.deviceStats && data.deviceStats.Desktop) || 0;
+      const totalDevices = mobileCount + desktopCount || 1;
+      const mobilePct = Math.round((mobileCount / totalDevices) * 100);
+      const desktopPct = 100 - mobilePct;
+
+      contentEl.innerHTML = `
+        <!-- KPI Row -->
+        <div class="analytics-kpi-grid">
+          <div class="kpi-tile" style="border-top:3px solid #10b981; position:relative;">
+            <div style="display:inline-flex; align-items:center; gap:0.4rem; justify-content:center;">
+              <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:#10b981; box-shadow:0 0 0 4px rgba(16,185,129,0.25);"></span>
+              <strong style="color:#10b981; font-size:1.85rem;">${data.activeUsersNow || 1}</strong>
+            </div>
+            <span>🟢 Live Active Users Now</span>
+          </div>
+
+          <div class="kpi-tile" style="border-top:3px solid #0284c7;">
+            <strong style="color:#0284c7; font-size:1.85rem;">${data.todayVisits || 0}</strong>
+            <span>👥 Today's Total Visits</span>
+          </div>
+
+          <div class="kpi-tile" style="border-top:3px solid #8b5cf6;">
+            <strong style="color:#8b5cf6; font-size:1.85rem;">${data.totalVisits || 0}</strong>
+            <span>📈 All-Time Total Visits</span>
+          </div>
+
+          <div class="kpi-tile" style="border-top:3px solid #f59e0b;">
+            <strong style="color:#f59e0b; font-size:1.85rem;">${mobilePct}%</strong>
+            <span>📱 Mobile vs Desktop (${desktopPct}%)</span>
+          </div>
+        </div>
+
+        <!-- Two Column Breakdown -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:1.25rem; margin-top:1.5rem;">
+          
+          <!-- Popular Sections -->
+          <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:1.25rem; box-shadow:0 4px 12px rgba(0,0,0,0.04);">
+            <h4 style="margin:0 0 1rem 0; font-size:1.05rem; color:#0f172a; font-weight:800;">
+              📑 Most Popular Sections
+            </h4>
+            <div style="display:flex; flex-direction:column; gap:0.85rem;">
+              ${Object.entries(data.sectionVisits || {}).map(([sec, count]) => {
+                const maxCount = Math.max(1, ...Object.values(data.sectionVisits || {}));
+                const pct = Math.round((count / maxCount) * 100);
+                return `
+                  <div>
+                    <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:0.25rem;">
+                      <strong style="color:#334155;">${sec}</strong>
+                      <span style="color:#64748b; font-weight:700;">${count} views</span>
+                    </div>
+                    <div style="background:#f1f5f9; height:8px; border-radius:4px; overflow:hidden;">
+                      <div style="background:#0284c7; height:100%; width:${pct}%; border-radius:4px;"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('') || '<div style="color:#94a3b8; font-size:0.85rem;">No section data yet</div>'}
+            </div>
+          </div>
+
+          <!-- Device Breakdown -->
+          <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:1.25rem; box-shadow:0 4px 12px rgba(0,0,0,0.04);">
+            <h4 style="margin:0 0 1rem 0; font-size:1.05rem; color:#0f172a; font-weight:800;">
+              📱 Student Device Breakdown
+            </h4>
+            <div style="display:flex; flex-direction:column; gap:1rem;">
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:0.25rem;">
+                  <span style="color:#334155;">📱 Mobile Users (Android & iOS)</span>
+                  <strong style="color:#10b981;">${mobileCount} (${mobilePct}%)</strong>
+                </div>
+                <div style="background:#f1f5f9; height:8px; border-radius:4px; overflow:hidden;">
+                  <div style="background:#10b981; height:100%; width:${mobilePct}%;"></div>
+                </div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:0.25rem;">
+                  <span style="color:#334155;">💻 Desktop / Laptop Users</span>
+                  <strong style="color:#6366f1;">${desktopCount} (${desktopPct}%)</strong>
+                </div>
+                <div style="background:#f1f5f9; height:8px; border-radius:4px; overflow:hidden;">
+                  <div style="background:#6366f1; height:100%; width:${desktopPct}%;"></div>
+                </div>
+              </div>
+              <div style="background:#f8fafc; border-radius:8px; padding:0.85rem; font-size:0.82rem; color:#475569; margin-top:auto;">
+                💡 <strong>Traffic Insight:</strong> Over ${mobilePct}% of your candidates visit via mobile phones. All CBT mock tests and PDFs are mobile-optimized.
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Live Activity Log Table -->
+        <div style="margin-top:1.5rem; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:1.25rem; box-shadow:0 4px 12px rgba(0,0,0,0.04);">
+          <h4 style="margin:0 0 0.85rem 0; font-size:1.05rem; color:#0f172a; font-weight:800;">
+            🕒 Live Recent Activity Feed
+          </h4>
+          <div class="custom-table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Section Viewed</th>
+                  <th>Device</th>
+                  <th>Visitor IP</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(data.recentVisits || []).slice(0, 25).map(v => {
+                  const d = new Date(v.time);
+                  const timeFormatted = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                  return `
+                    <tr>
+                      <td style="color:#64748b; font-size:0.82rem;">${timeFormatted}</td>
+                      <td><span style="background:#eff6ff; color:#1d4ed8; font-weight:700; padding:0.15rem 0.5rem; border-radius:4px; font-size:0.8rem;">${v.section}</span></td>
+                      <td style="font-size:0.82rem;">${v.device === 'Mobile' ? '📱 Mobile' : '💻 Desktop'}</td>
+                      <td style="font-family:monospace; font-size:0.8rem; color:#64748b;">${v.ip}</td>
+                    </tr>
+                  `;
+                }).join('') || '<tr><td colspan="4" style="text-align:center;">No visits recorded yet</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } catch (e) {
+      const contentEl = document.getElementById('admin-traffic-content');
+      if (contentEl) contentEl.innerHTML = `<div style="color:#dc2626; padding:1.5rem; background:#fee2e2; border-radius:8px;">Error loading traffic analytics: ${e.message}</div>`;
+    }
+  },
+
+  async renderAdminLeaderboardsTab(pane) {
+    pane.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.25rem;">
+        <div>
+          <h3 style="font-size:1.35rem; color:#0a192f; margin:0; font-weight:800;">
+            🏆 Daily Mock Test Leaderboards & Student Attempts
+          </h3>
+          <p style="margin:0.2rem 0 0 0; font-size:0.85rem; color:#64748b;">
+            Track student scores, generate rankings, and copy pre-formatted results for Telegram with 1-click
+          </p>
+        </div>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="App.switchAdminTab('leaderboards')" style="font-size:0.82rem; padding:0.4rem 0.9rem;">
+            🔄 Refresh Rankings
+          </button>
+        </div>
+      </div>
+
+      <div id="admin-leaderboard-container">
+        <div style="text-align:center; padding:2rem; color:#64748b;">⏳ Loading test attempts and leaderboards...</div>
+      </div>
+    `;
+
+    try {
+      const pin = localStorage.getItem('skc_admin_pin') || 'skcadmin2026';
+      const res = await fetch('/api/admin/test-attempts', {
+        headers: { 'x-admin-pin': pin }
+      }).then(r => r.json());
+
+      const attempts = res.data || [];
+      const contentEl = document.getElementById('admin-leaderboard-container');
+      if (!contentEl) return;
+
+      const testMap = {};
+      attempts.forEach(a => {
+        if (!testMap[a.testId]) {
+          testMap[a.testId] = {
+            title: a.testTitle,
+            attempts: []
+          };
+        }
+        testMap[a.testId].attempts.push(a);
+      });
+
+      const testKeys = Object.keys(testMap);
+
+      if (testKeys.length === 0) {
+        contentEl.innerHTML = `
+          <div style="background:#fff; border:2px dashed #cbd5e1; border-radius:12px; padding:3rem 1.5rem; text-align:center; color:#64748b;">
+            <div style="font-size:2.5rem; margin-bottom:0.5rem;">📝</div>
+            <h4 style="color:#0f172a; margin-bottom:0.3rem;">No Test Attempts Recorded Yet</h4>
+            <p style="font-size:0.88rem; max-width:440px; margin:0 auto;">
+              When students attempt the Daily Free SRT or Mock Tests, their scores, time, and rankings will appear here automatically.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      contentEl.innerHTML = `
+        <div style="display:flex; flex-direction:column; gap:1.75rem;">
+          ${testKeys.map(testId => {
+            const group = testMap[testId];
+            const list = [...group.attempts].sort((a, b) => {
+              if (b.score !== a.score) return b.score - a.score;
+              return a.timeSpentSeconds - b.timeSpentSeconds;
+            });
+            const topScorer = list[0];
+
+            return `
+              <div style="background:#fff; border:1.5px solid #bfdbfe; border-radius:14px; padding:1.25rem 1.4rem; box-shadow:0 4px 14px rgba(0,0,0,0.05);">
+                
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; border-bottom:1px solid #f1f5f9; padding-bottom:0.75rem; margin-bottom:1rem;">
+                  <div>
+                    <span class="batch-badge" style="background:#0284c7; color:#fff; font-size:0.75rem; font-weight:800;">
+                      📝 Daily Live Mock
+                    </span>
+                    <h3 style="margin:0.25rem 0 0.1rem 0; font-size:1.2rem; color:#0a192f; font-weight:800;">
+                      ${group.title}
+                    </h3>
+                    <span style="font-size:0.8rem; color:#64748b;">
+                      Total Candidates: <strong>${list.length}</strong> • Top Score: <strong>${topScorer ? `${topScorer.score}/${topScorer.maxMarks}` : 'N/A'}</strong>
+                    </span>
+                  </div>
+
+                  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                    <button class="btn btn-primary" style="background:#16a34a; border-color:#16a34a; font-weight:800; font-size:0.82rem; padding:0.45rem 1rem;" onclick="App.copyTelegramResult('${testId}')">
+                      📋 Copy for Telegram
+                    </button>
+                    <button class="btn btn-outline" style="color:#dc2626; border-color:#fca5a5; font-size:0.8rem; padding:0.45rem 0.75rem;" onclick="App.resetTestAttempts('${testId}')">
+                      🗑️ Reset Attempts
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Leaderboard Table -->
+                <div class="custom-table-wrapper">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Rank</th>
+                        <th>Student Name</th>
+                        <th>Mobile Number</th>
+                        <th>Score</th>
+                        <th>Accuracy</th>
+                        <th>Time Spent</th>
+                        <th>Attempted At</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${list.map((att, idx) => {
+                        const rankIcon = idx === 0 ? '🥇 #1' : (idx === 1 ? '🥈 #2' : (idx === 2 ? '🥉 #3' : `#${idx + 1}`));
+                        const rankStyle = idx === 0 ? 'color:#b45309; font-weight:900;' : (idx === 1 ? 'color:#475569; font-weight:800;' : (idx === 2 ? 'color:#b45309; font-weight:800;' : 'font-weight:700;'));
+                        const d = new Date(att.submittedAt);
+                        const timeStr = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+                        return `
+                          <tr style="${idx < 3 ? 'background:#f8fafc;' : ''}">
+                            <td style="${rankStyle}; font-size:0.92rem;">${rankIcon}</td>
+                            <td><strong>${att.studentName}</strong></td>
+                            <td style="font-family:monospace; color:#64748b;">${att.studentPhone}</td>
+                            <td><strong style="color:#0284c7;">${att.score}</strong> / ${att.maxMarks}</td>
+                            <td>${att.accuracy}%</td>
+                            <td style="color:#64748b;">${att.timeSpentFormatted || `${att.timeSpentSeconds}s`}</td>
+                            <td style="color:#64748b; font-size:0.82rem;">${timeStr}</td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } catch (e) {
+      const contentEl = document.getElementById('admin-leaderboard-container');
+      if (contentEl) contentEl.innerHTML = `<div style="color:#dc2626; padding:1.5rem; background:#fee2e2; border-radius:8px;">Error: ${e.message}</div>`;
+    }
+  },
+
+  async openLeaderboardModal(testId) {
+    const modalBody = document.getElementById('generic-modal-body');
+    const modalTitle = document.getElementById('generic-modal-title');
+    if (!modalBody || !modalTitle) return;
+
+    modalTitle.innerText = '🏆 Daily Live All-India Leaderboard';
+    modalBody.innerHTML = `<div style="text-align:center; padding:2rem; color:#64748b;">⏳ Fetching live rankings...</div>`;
+    this.openModal('generic-modal');
+
+    try {
+      const res = await fetch(`/api/tests/${testId}/leaderboard`).then(r => r.json());
+      if (!res.success) throw new Error(res.message);
+      const data = res.data;
+      const list = data.leaderboard || [];
+
+      if (list.length === 0) {
+        modalBody.innerHTML = `
+          <div style="text-align:center; padding:2.5rem 1rem; color:#64748b;">
+            <div style="font-size:2.5rem; margin-bottom:0.5rem;">🎯</div>
+            <h4 style="color:#0f172a; margin-bottom:0.3rem;">Be the First to Attempt!</h4>
+            <p style="font-size:0.85rem; max-width:380px; margin:0 auto 1.25rem;">
+              No one has attempted this mock test yet today. Start the test now to claim Rank 1!
+            </p>
+            <button class="btn btn-primary" onclick="App.closeModal('generic-modal'); App.startDailyLiveTest('${testId}')">
+              🚀 Start Test Now
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      modalBody.innerHTML = `
+        <div style="margin-bottom:1.25rem;">
+          
+          <!-- Top Stats Header -->
+          <div style="background:linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color:#fff; border-radius:12px; padding:1.25rem; margin-bottom:1.25rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.5rem;">
+              <span class="batch-badge" style="background:#10b981; color:#fff; font-weight:800; font-size:0.75rem;">
+                🟢 DAILY LIVE WINDOW (10 AM - 5 PM)
+              </span>
+              <span style="font-size:0.8rem; color:#94a3b8;">
+                Total Participants: <strong>${data.totalAttempts}</strong>
+              </span>
+            </div>
+            
+            <h3 style="font-size:1.25rem; margin:0 0 0.5rem 0; color:#fff; font-weight:800;">
+              ${(list[0] && list[0].testTitle) || 'Daily Free CBT Mock'}
+            </h3>
+
+            <div style="display:flex; gap:1.25rem; flex-wrap:wrap; font-size:0.85rem; color:#cbd5e1; border-top:1px dashed rgba(255,255,255,0.2); padding-top:0.75rem; margin-top:0.5rem;">
+              <div>🔥 Top Scorer: <strong style="color:#4ade80;">${data.topScorer ? `${data.topScorer.studentName} (${data.topScorer.score}/${data.topScorer.maxMarks})` : 'N/A'}</strong></div>
+              <div>⚡ Average Score: <strong style="color:#38bdf8;">${data.averageScore}</strong></div>
+            </div>
+          </div>
+
+          <!-- Telegram Action Bar -->
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:1rem; flex-wrap:wrap;">
+            <span style="font-size:0.85rem; font-weight:700; color:#0f172a;">All-India Rank Table:</span>
+            <button class="btn btn-primary" style="background:#0284c7; border-color:#0284c7; font-weight:800; font-size:0.82rem; padding:0.4rem 0.9rem;" onclick="App.copyTelegramResult('${testId}')">
+              📋 Share / Copy for Telegram
+            </button>
+          </div>
+
+          <!-- Table -->
+          <div class="custom-table-wrapper" style="max-height:380px; overflow-y:auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Candidate</th>
+                  <th>Score</th>
+                  <th>Accuracy</th>
+                  <th>Time Taken</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.map((att, idx) => {
+                  const rankIcon = idx === 0 ? '🥇 #1' : (idx === 1 ? '🥈 #2' : (idx === 2 ? '🥉 #3' : `#${idx + 1}`));
+                  const rowBg = idx === 0 ? 'background:#fefce8;' : (idx < 3 ? 'background:#f8fafc;' : '');
+                  return `
+                    <tr style="${rowBg}">
+                      <td><strong>${rankIcon}</strong></td>
+                      <td><strong>${att.studentName}</strong></td>
+                      <td><strong style="color:#0284c7;">${att.score}</strong> / ${att.maxMarks}</td>
+                      <td>${att.accuracy}%</td>
+                      <td style="color:#64748b;">${att.timeSpentFormatted || `${att.timeSpentSeconds}s`}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+      `;
+    } catch (e) {
+      modalBody.innerHTML = `<div style="color:#dc2626; padding:1.5rem;">Error: ${e.message}</div>`;
+    }
+  },
+
+  async copyTelegramResult(testId) {
+    try {
+      const res = await fetch(`/api/tests/${testId}/leaderboard`).then(r => r.json());
+      if (!res.success) throw new Error(res.message);
+      const data = res.data;
+      const list = data.leaderboard || [];
+
+      if (list.length === 0) {
+        alert('No attempts recorded for this test yet.');
+        return;
+      }
+
+      const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const testTitle = (list[0] && list[0].testTitle) || 'Daily Free Mock Test';
+      const topScorer = data.topScorer || list[0];
+
+      let msg = `🎖️ *SKC DEFENCE ACADEMY* 🎖️\n`;
+      msg += `📊 *DAILY LIVE MOCK TEST RESULT*\n`;
+      msg += `📝 *Test:* ${testTitle}\n`;
+      msg += `📅 *Date:* ${todayStr} | ⏰ *Window:* 10:00 AM - 05:00 PM\n`;
+      msg += `━━━━━━━━━━━━━━━━━━━━━━\n`;
+      msg += `🏆 *TOP SCORER:* ${topScorer.studentName} (${topScorer.score}/${topScorer.maxMarks})\n`;
+      msg += `👥 *Total Candidates:* ${data.totalAttempts}\n`;
+      msg += `⚡ *Average Score:* ${data.averageScore}\n`;
+      msg += `━━━━━━━━━━━━━━━━━━━━━━\n`;
+      msg += `*LEADERBOARD (Top Rankers):*\n\n`;
+
+      list.slice(0, 20).forEach((att, idx) => {
+        const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
+        msg += `${medal} *${att.studentName}* — ${att.score}/${att.maxMarks} (${att.accuracy}% acc, ${att.timeSpentFormatted})\n`;
+      });
+
+      if (list.length > 20) {
+        msg += `\n...and ${list.length - 20} more candidates participated.\n`;
+      }
+
+      msg += `━━━━━━━━━━━━━━━━━━━━━━\n`;
+      msg += `🔗 *Attempt Daily Tests on Website:*\nhttps://skc-defence-academy.onrender.com\n`;
+      msg += `📱 *Helpline:* +91 8058010219\n`;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(msg);
+        alert('✅ Telegram Result Formatted & Copied to Clipboard!\n\nYou can now directly paste it into your Telegram channel/group.');
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = msg;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        alert('✅ Telegram Result Copied to Clipboard!');
+      }
+    } catch (e) {
+      alert('Error copying Telegram result: ' + e.message);
+    }
+  },
+
+  async resetTestAttempts(testId) {
+    if (!confirm('Are you sure you want to clear/reset all attempts for this test? This is usually done before starting a new test day.')) return;
+    try {
+      const pin = localStorage.getItem('skc_admin_pin') || 'skcadmin2026';
+      const res = await fetch(`/api/admin/test-attempts/${testId}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-pin': pin }
+      }).then(r => r.json());
+      if (res.success) {
+        alert('✅ Test attempts reset successfully.');
+        this.switchAdminTab('leaderboards');
+      } else {
+        alert('Error: ' + res.message);
+      }
+    } catch (e) {
+      alert('Network error: ' + e.message);
     }
   },
 

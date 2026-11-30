@@ -1,0 +1,39 @@
+{
+  "totalVisits": 185,
+  "dailyVisits": {
+    "2026-11-28": 62,
+    "2026-11-29": 78,
+    "2026-11-30": 45
+  },
+  "sectionVisits": {
+    "Home": 92,
+    "Current Affairs": 64,
+    "Phase-2 (GD & SRT)": 48,
+    "Free Test Series": 36,
+    "Paid Courses": 22
+  },
+  "deviceStats": {
+    "Mobile": 162,
+    "Desktop": 23
+  },
+  "recentVisits": [
+    {
+      "time": "2026-11-30T14:15:00+05:30",
+      "section": "Current Affairs",
+      "device": "Mobile (Android)",
+      "ip": "2409:4050:****"
+    },
+    {
+      "time": "2026-11-30T14:18:22+05:30",
+      "section": "Free Test Series",
+      "device": "Mobile (Android)",
+      "ip": "2401:4900:****"
+    },
+    {
+      "time": "2026-11-30T14:21:45+05:30",
+      "section": "Phase-2 (GD & SRT)",
+      "device": "Mobile (Android)",
+      "ip": "2402:3a80:****"
+    }
+  ]
+}

@@ -12,6 +12,8 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 5000;
 const DB_FILE = path.join(__dirname, 'data', 'db.json');
+const TRAFFIC_FILE = path.join(__dirname, 'data', 'traffic.json');
+const ATTEMPTS_FILE = path.join(__dirname, 'data', 'test_attempts.json');
 const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
 
 // Ensure upload folders exist
@@ -34,6 +36,93 @@ app.use((req, res, next) => {
 
 // Static frontend
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ======================== LIVE TRAFFIC & VISITOR ANALYTICS ========================
+const activeSessions = new Map();
+
+function getIstDateStr() {
+  const now = new Date();
+  const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
+  const ist = new Date(utc + (3600000 * 5.5));
+  return ist.toISOString().split('T')[0];
+}
+
+function readTraffic() {
+  try {
+    if (!fs.existsSync(TRAFFIC_FILE)) return { totalVisits: 0, dailyVisits: {}, sectionVisits: {}, deviceStats: { Mobile: 0, Desktop: 0 }, recentVisits: [] };
+    return JSON.parse(fs.readFileSync(TRAFFIC_FILE, 'utf8'));
+  } catch (e) {
+    return { totalVisits: 0, dailyVisits: {}, sectionVisits: {}, deviceStats: { Mobile: 0, Desktop: 0 }, recentVisits: [] };
+  }
+}
+
+function writeTraffic(data) {
+  try {
+    fs.writeFileSync(TRAFFIC_FILE, JSON.stringify(data, null, 2), 'utf8');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function readAttempts() {
+  try {
+    if (!fs.existsSync(ATTEMPTS_FILE)) return [];
+    return JSON.parse(fs.readFileSync(ATTEMPTS_FILE, 'utf8'));
+  } catch (e) {
+    return [];
+  }
+}
+
+function writeAttempts(data) {
+  try {
+    fs.writeFileSync(ATTEMPTS_FILE, JSON.stringify(data, null, 2), 'utf8');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function logVisit(section, deviceType, ipStr) {
+  try {
+    const traffic = readTraffic();
+    const today = getIstDateStr();
+    traffic.totalVisits = (traffic.totalVisits || 0) + 1;
+    traffic.dailyVisits = traffic.dailyVisits || {};
+    traffic.dailyVisits[today] = (traffic.dailyVisits[today] || 0) + 1;
+    
+    traffic.sectionVisits = traffic.sectionVisits || {};
+    const sec = section || 'Home';
+    traffic.sectionVisits[sec] = (traffic.sectionVisits[sec] || 0) + 1;
+    
+    traffic.deviceStats = traffic.deviceStats || { Mobile: 0, Desktop: 0 };
+    const dev = (deviceType && deviceType.toLowerCase().includes('mobile')) ? 'Mobile' : 'Desktop';
+    traffic.deviceStats[dev] = (traffic.deviceStats[dev] || 0) + 1;
+    
+    traffic.recentVisits = traffic.recentVisits || [];
+    traffic.recentVisits.unshift({
+      time: new Date().toISOString(),
+      section: sec,
+      device: dev,
+      ip: (ipStr || 'Anonymous').slice(0, 10) + '****'
+    });
+    if (traffic.recentVisits.length > 50) {
+      traffic.recentVisits = traffic.recentVisits.slice(0, 50);
+    }
+    writeTraffic(traffic);
+  } catch (e) {}
+}
+
+// Track pageviews & active users
+app.use((req, res, next) => {
+  const p = req.path;
+  if (!p.startsWith('/uploads/') && !p.endsWith('.js') && !p.endsWith('.css') && !p.endsWith('.png') && !p.endsWith('.jpg') && !p.endsWith('.ico')) {
+    const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+    const ip = rawIp.split(',')[0].trim();
+    activeSessions.set(ip, Date.now());
+  }
+  next();
+});
 
 // Configure Multer for file uploads (PDFs, HTML CBT Quizzes, Images)
 const storage = multer.diskStorage({
@@ -513,6 +602,180 @@ app.delete('/api/free-tests/:id', requireAdmin, (req, res) => {
   db.freeTests = (db.freeTests || []).filter(t => t.id !== req.params.id);
   writeDb(db);
   res.json({ success: true });
+});
+
+// ======================== TEST ATTEMPTS & LIVE LEADERBOARD ========================
+// Submit Test Attempt
+app.post('/api/tests/submit-attempt', (req, res) => {
+  try {
+    const {
+      testId,
+      testTitle,
+      studentName,
+      studentPhone,
+      score,
+      maxMarks,
+      accuracy,
+      correctCount,
+      incorrectCount,
+      skipped,
+      timeSpentSeconds,
+      timeSpentFormatted
+    } = req.body;
+
+    if (!testId) return res.status(400).json({ success: false, message: 'testId is required' });
+
+    const attempts = readAttempts();
+    const today = getIstDateStr();
+    const cleanPhone = (studentPhone || '').replace(/\D/g, '');
+    const cleanName = (studentName || 'Aspirant Candidate').trim();
+
+    const newAttempt = {
+      id: 'att_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      testId: testId,
+      testTitle: testTitle || 'Daily Free Mock Test',
+      studentName: cleanName,
+      studentPhone: cleanPhone || 'Verified',
+      score: Number(score) || 0,
+      maxMarks: Number(maxMarks) || 20,
+      accuracy: String(accuracy || '0'),
+      correctCount: Number(correctCount) || 0,
+      incorrectCount: Number(incorrectCount) || 0,
+      skipped: Number(skipped) || 0,
+      timeSpentSeconds: Number(timeSpentSeconds) || 0,
+      timeSpentFormatted: timeSpentFormatted || '10m 00s',
+      submittedAt: new Date().toISOString(),
+      date: today
+    };
+
+    // If student already attempted today, update if higher score, otherwise keep
+    const existingIdx = attempts.findIndex(a => a.testId === testId && a.studentPhone === cleanPhone && a.date === today && cleanPhone.length >= 10);
+    if (existingIdx !== -1) {
+      if (newAttempt.score >= attempts[existingIdx].score) {
+        attempts[existingIdx] = newAttempt;
+      }
+    } else {
+      attempts.unshift(newAttempt);
+    }
+
+    writeAttempts(attempts);
+
+    // Compute rank among all attempts for this test
+    const testAttempts = attempts.filter(a => a.testId === testId);
+    testAttempts.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.timeSpentSeconds - b.timeSpentSeconds;
+    });
+
+    const rank = testAttempts.findIndex(a => a.id === newAttempt.id || (a.studentPhone === cleanPhone && cleanPhone.length >= 10)) + 1;
+
+    res.json({
+      success: true,
+      message: 'Attempt saved successfully',
+      data: {
+        attempt: newAttempt,
+        rank: Math.max(1, rank),
+        totalParticipants: testAttempts.length
+      }
+    });
+  } catch (err) {
+    console.error('Error saving attempt:', err);
+    res.status(500).json({ success: false, message: 'Server error saving attempt' });
+  }
+});
+
+// Get Leaderboard for a Test
+app.get('/api/tests/:testId/leaderboard', (req, res) => {
+  try {
+    const { testId } = req.params;
+    const attempts = readAttempts();
+    const testAttempts = attempts.filter(a => a.testId === testId);
+
+    // Sort by score desc, then time spent asc
+    testAttempts.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.timeSpentSeconds - b.timeSpentSeconds;
+    });
+
+    const ranked = testAttempts.map((att, idx) => ({
+      ...att,
+      rank: idx + 1,
+      maskedPhone: att.studentPhone && att.studentPhone.length >= 10
+        ? att.studentPhone.slice(0, 4) + '****' + att.studentPhone.slice(-2)
+        : 'Student'
+    }));
+
+    const topScorer = ranked[0] || null;
+    const avgScore = ranked.length > 0
+      ? (ranked.reduce((acc, curr) => acc + curr.score, 0) / ranked.length).toFixed(1)
+      : 0;
+
+    res.json({
+      success: true,
+      data: {
+        testId,
+        totalAttempts: ranked.length,
+        topScorer,
+        averageScore: avgScore,
+        leaderboard: ranked
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Error fetching leaderboard' });
+  }
+});
+
+// Admin All Attempts Route
+app.get('/api/admin/test-attempts', requireAdmin, (req, res) => {
+  const attempts = readAttempts();
+  res.json({ success: true, data: attempts });
+});
+
+// Admin Reset / Clear Attempts for a Test
+app.delete('/api/admin/test-attempts/:testId', requireAdmin, (req, res) => {
+  let attempts = readAttempts();
+  attempts = attempts.filter(a => a.testId !== req.params.testId);
+  writeAttempts(attempts);
+  res.json({ success: true, message: 'Test attempts reset successfully' });
+});
+
+// ======================== TRAFFIC ANALYTICS API ========================
+// Ping route for frontend navigation tracking
+app.post('/api/traffic/ping', (req, res) => {
+  const { section, device } = req.body || {};
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = rawIp.split(',')[0].trim();
+  activeSessions.set(ip, Date.now());
+  logVisit(section, device, ip);
+  res.json({ success: true });
+});
+
+// Admin Traffic Stats
+app.get('/api/admin/traffic', requireAdmin, (req, res) => {
+  // Prune active sessions older than 15 minutes
+  const now = Date.now();
+  for (const [ip, ts] of activeSessions.entries()) {
+    if (now - ts > 15 * 60 * 1000) {
+      activeSessions.delete(ip);
+    }
+  }
+
+  const traffic = readTraffic();
+  const today = getIstDateStr();
+  const todayVisits = (traffic.dailyVisits && traffic.dailyVisits[today]) || 0;
+
+  res.json({
+    success: true,
+    data: {
+      activeUsersNow: Math.max(1, activeSessions.size),
+      todayVisits: todayVisits,
+      totalVisits: traffic.totalVisits || 0,
+      dailyVisits: traffic.dailyVisits || {},
+      sectionVisits: traffic.sectionVisits || {},
+      deviceStats: traffic.deviceStats || { Mobile: 0, Desktop: 0 },
+      recentVisits: traffic.recentVisits || []
+    }
+  });
 });
 
 // 5. Paid Test Series (Airforce, Navy, ICG, Army)
