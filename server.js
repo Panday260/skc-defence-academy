@@ -127,23 +127,25 @@ app.use((req, res, next) => {
 // Configure Multer for file uploads (PDFs, HTML CBT Quizzes, Images)
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
+    const field = (file.fieldname || '').toLowerCase();
     const ext = path.extname(file.originalname || '').toLowerCase();
     const mime = (file.mimetype || '').toLowerCase();
-    if (mime === 'application/pdf' || ext === '.pdf') {
-      cb(null, path.join(UPLOADS_DIR, 'pdfs'));
-    } else if (ext === '.html' || ext === '.htm' || mime.includes('html')) {
+    if (field === 'htmlfile' || ext === '.html' || ext === '.htm' || mime.includes('html')) {
       cb(null, path.join(UPLOADS_DIR, 'quizzes'));
+    } else if (field === 'pdffile' || mime === 'application/pdf' || ext === '.pdf') {
+      cb(null, path.join(UPLOADS_DIR, 'pdfs'));
     } else {
       cb(null, path.join(UPLOADS_DIR, 'selections'));
     }
   },
   filename: (req, file, cb) => {
+    const field = (file.fieldname || '').toLowerCase();
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
     let ext = path.extname(file.originalname || '').toLowerCase();
     if (!ext) {
       const mime = (file.mimetype || '').toLowerCase();
-      if (mime === 'application/pdf') ext = '.pdf';
-      else if (mime.includes('html')) ext = '.html';
+      if (field === 'htmlfile' || mime.includes('html')) ext = '.html';
+      else if (field === 'pdffile' || mime === 'application/pdf') ext = '.pdf';
       else ext = '.png';
     }
     const safeBase = (file.fieldname || 'upload').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -151,6 +153,19 @@ const storage = multer.diskStorage({
   }
 });
 const upload = multer({ storage });
+
+function parseQuestionsPayload(rawQuestions) {
+  if (Array.isArray(rawQuestions)) return rawQuestions;
+  if (typeof rawQuestions === 'string' && rawQuestions.trim()) {
+    try {
+      const parsed = JSON.parse(rawQuestions);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  return [];
+}
 
 // Helper to read DB
 function readDb() {
@@ -539,8 +554,8 @@ app.get('/api/free-tests', (req, res) => {
 
 app.post('/api/free-tests', requireAdmin, upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }]), (req, res) => {
   const db = readDb();
-  let pdfUrl = '';
-  let htmlUrl = '';
+  let pdfUrl = req.body.pdfUrl || '';
+  let htmlUrl = req.body.htmlUrl || '';
   if (req.files) {
     if (req.files.pdfFile && req.files.pdfFile[0]) {
       pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
@@ -549,22 +564,23 @@ app.post('/api/free-tests', requireAdmin, upload.fields([{ name: 'pdfFile', maxC
       htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
     }
   }
+  const questions = parseQuestionsPayload(req.body.questions);
   const newTest = {
     id: 'ft_' + Date.now(),
     title: (req.body.title || 'Free Mock Test').trim(),
     exam: req.body.exam || 'Airforce Agniveer',
     category: 'Free',
-    totalMarks: Number(req.body.totalMarks) || 50,
-    durationMinutes: Number(req.body.durationMinutes) || 45,
+    totalMarks: Number(req.body.totalMarks) || (questions.length > 0 ? questions.length : 50),
+    durationMinutes: Number(req.body.durationMinutes) || 15,
     positiveMarks: Number(req.body.positiveMarks) || 1.0,
     negativeMarks: Number(req.body.negativeMarks) || 0.25,
     instructions: req.body.instructions || 'Standard Defence Examination Rules apply.',
     pdfUrl: pdfUrl,
     htmlUrl: htmlUrl,
-    questions: req.body.questions || []
+    questions: questions
   };
   db.freeTests = db.freeTests || [];
-  db.freeTests.push(newTest);
+  db.freeTests.unshift(newTest);
   writeDb(db);
   res.json({ success: true, data: newTest });
 });
@@ -584,11 +600,15 @@ app.put('/api/free-tests/:id', requireAdmin, upload.fields([{ name: 'pdfFile', m
       htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
     }
   }
+  const questions = req.body.questions !== undefined ? parseQuestionsPayload(req.body.questions) : (existing.questions || []);
   db.freeTests[index] = {
     ...existing,
     ...req.body,
     totalMarks: Number(req.body.totalMarks) || existing.totalMarks,
     durationMinutes: Number(req.body.durationMinutes) || existing.durationMinutes,
+    positiveMarks: req.body.positiveMarks !== undefined ? Number(req.body.positiveMarks) : existing.positiveMarks,
+    negativeMarks: req.body.negativeMarks !== undefined ? Number(req.body.negativeMarks) : existing.negativeMarks,
+    questions,
     pdfUrl,
     htmlUrl,
     id: req.params.id
@@ -791,8 +811,8 @@ app.post('/api/paid-test-series/:category/tests', requireAdmin, upload.fields([{
   if (!series) return res.status(404).json({ success: false, message: 'Series category not found' });
 
   series.tests = series.tests || [];
-  let pdfUrl = '';
-  let htmlUrl = '';
+  let pdfUrl = req.body.pdfUrl || '';
+  let htmlUrl = req.body.htmlUrl || '';
   if (req.files) {
     if (req.files.pdfFile && req.files.pdfFile[0]) {
       pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
@@ -802,16 +822,17 @@ app.post('/api/paid-test-series/:category/tests', requireAdmin, upload.fields([{
     }
   }
 
+  const questions = parseQuestionsPayload(req.body.questions);
   const newMock = {
     id: 'pt_' + Date.now(),
     title: (req.body.title || `${series.name} Full Length Mock Test ${series.tests.length + 1}`).trim(),
     durationMinutes: Number(req.body.durationMinutes) || 45,
-    totalMarks: Number(req.body.totalMarks) || 50,
+    totalMarks: Number(req.body.totalMarks) || (questions.length > 0 ? questions.length : 50),
     positiveMarks: Number(req.body.positiveMarks) || 1.0,
     negativeMarks: Number(req.body.negativeMarks) || 0.25,
     pdfUrl: pdfUrl,
     htmlUrl: htmlUrl,
-    questions: req.body.questions || []
+    questions: questions
   };
   series.tests.push(newMock);
   writeDb(db);
@@ -838,11 +859,15 @@ app.put('/api/paid-test-series/:category/tests/:testId', requireAdmin, upload.fi
     }
   }
 
+  const questions = req.body.questions !== undefined ? parseQuestionsPayload(req.body.questions) : (existing.questions || []);
   series.tests[index] = {
     ...existing,
     ...req.body,
     totalMarks: Number(req.body.totalMarks) || existing.totalMarks,
     durationMinutes: Number(req.body.durationMinutes) || existing.durationMinutes,
+    positiveMarks: req.body.positiveMarks !== undefined ? Number(req.body.positiveMarks) : existing.positiveMarks,
+    negativeMarks: req.body.negativeMarks !== undefined ? Number(req.body.negativeMarks) : existing.negativeMarks,
+    questions,
     pdfUrl,
     htmlUrl,
     id: testId
@@ -1770,99 +1795,156 @@ app.post('/api/checkout', (req, res) => {
   });
 });
 
-// 15. Dynamic PDF Watermarking Engine (Piracy Protection)
+// 15. Dynamic PDF Watermarking Engine (Piracy Protection + Failsafe Lookup)
+function resolvePdfFilePath(rawFileParam) {
+  let decoded = String(rawFileParam || '');
+  try { decoded = decodeURIComponent(decoded); } catch (e) {}
+  const baseName = path.basename(decoded);
+  const dirs = [path.join(UPLOADS_DIR, 'pdfs'), path.join(UPLOADS_DIR, 'srt_pdfs')];
+  const candidates = [
+    baseName,
+    baseName.replace(/ /g, '_'),
+    baseName.replace(/_/g, ' ')
+  ];
+
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const c of candidates) {
+      const candidatePath = path.join(dir, c);
+      if (fs.existsSync(candidatePath)) return candidatePath;
+    }
+    // Case-insensitive & whitespace-normalized fallback scan
+    const normTarget = baseName.toLowerCase().replace(/\s+/g, '');
+    const entries = fs.readdirSync(dir);
+    for (const entry of entries) {
+      if (entry.toLowerCase() === baseName.toLowerCase() || entry.toLowerCase().replace(/\s+/g, '') === normTarget) {
+        return path.join(dir, entry);
+      }
+    }
+  }
+  return null;
+}
+
+function toWinAnsiSafe(str, fallback = 'SKC DEFENCE') {
+  const cleaned = String(str || '').replace(/[^\x20-\x7E]/g, '').trim();
+  return cleaned || fallback;
+}
+
 app.get('/api/pdf/download', async (req, res) => {
   try {
     const { file, studentName, studentPhone, studentId } = req.query;
     if (!file) return res.status(400).send('File parameter missing');
 
-    const cleanFilename = path.basename(file);
-    let filePath = path.join(UPLOADS_DIR, 'pdfs', cleanFilename);
-    if (!fs.existsSync(filePath)) {
-      filePath = path.join(UPLOADS_DIR, 'srt_pdfs', cleanFilename);
-    }
-    if (!fs.existsSync(filePath)) {
-      filePath = path.join(UPLOADS_DIR, 'srt_pdfs', cleanFilename.replace(/ /g, '_'));
-    }
-    if (!fs.existsSync(filePath)) {
-      filePath = path.join(UPLOADS_DIR, 'srt_pdfs', cleanFilename.replace(/_/g, ' '));
-    }
-
-    if (!fs.existsSync(filePath)) {
+    const filePath = resolvePdfFilePath(file);
+    if (!filePath || !fs.existsSync(filePath)) {
       return res.status(404).send('PDF file not found');
     }
 
+    const cleanFilename = path.basename(filePath).replace(/["\r\n]/g, '');
     const existingPdfBytes = fs.readFileSync(filePath);
-    const pdfDoc = await PDFDocument.load(existingPdfBytes);
-    const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const pages = pdfDoc.getPages();
 
-    const name = studentName || 'SKC DEFENCE STUDENT';
-    const phone = studentPhone || 'VERIFIED ASPIRANT';
-    const roll = studentId || 'SKC-' + Math.floor(1000 + Math.random() * 9000);
-    const watermarkText = `SKC DEFENCE ACADEMY  -  LICENSED TO: ${name.toUpperCase()} (${phone})`;
-    const footerNotice = `ANTI-PIRACY PROTECTED - LICENSED TO ${name} - DO NOT SHARE OR REPRODUCE`;
+    let outputBytes = existingPdfBytes;
+    try {
+      const pdfDoc = await PDFDocument.load(existingPdfBytes, { ignoreEncryption: true });
+      const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const pages = pdfDoc.getPages();
 
-    for (const page of pages) {
-      const { width, height } = page.getSize();
+      const name = toWinAnsiSafe(studentName, 'SKC DEFENCE STUDENT');
+      const phone = toWinAnsiSafe(studentPhone, 'VERIFIED ASPIRANT');
+      const roll = toWinAnsiSafe(studentId, 'SKC-' + Math.floor(1000 + Math.random() * 9000));
+      const footerNotice = `ANTI-PIRACY PROTECTED - LICENSED TO ${name} (${phone}) - DO NOT SHARE`;
 
-      // Top Security Bar
-      page.drawRectangle({
-        x: 0,
-        y: height - 16,
-        width: width,
-        height: 16,
-        color: rgb(0.9, 0.15, 0.15),
-        opacity: 0.85
-      });
-      page.drawText(footerNotice.substring(0, 85), {
-        x: 20,
-        y: height - 12,
-        size: 7.5,
-        font: font,
-        color: rgb(1, 1, 1)
-      });
+      for (const page of pages) {
+        const { width, height } = page.getSize();
 
-      // Diagonal Watermark Center
-      page.drawText('SKC DEFENCE ACADEMY', {
-        x: width / 2 - 200,
-        y: height / 2 - 50,
-        size: 38,
-        font: font,
-        color: rgb(0.75, 0.15, 0.15),
-        opacity: 0.14,
-        rotate: degrees(45)
-      });
+        page.drawRectangle({
+          x: 0,
+          y: height - 16,
+          width: width,
+          height: 16,
+          color: rgb(0.9, 0.15, 0.15),
+          opacity: 0.85
+        });
+        page.drawText(footerNotice.substring(0, 85), {
+          x: 20,
+          y: height - 12,
+          size: 7.5,
+          font: font,
+          color: rgb(1, 1, 1)
+        });
 
-      page.drawText(`LICENSED TO: ${name} [${roll}]`, {
-        x: width / 2 - 180,
-        y: height / 2 - 90,
-        size: 20,
-        font: font,
-        color: rgb(0.1, 0.2, 0.5),
-        opacity: 0.15,
-        rotate: degrees(45)
-      });
+        page.drawText('SKC DEFENCE ACADEMY', {
+          x: Math.max(20, width / 2 - 200),
+          y: Math.max(40, height / 2 - 50),
+          size: 38,
+          font: font,
+          color: rgb(0.75, 0.15, 0.15),
+          opacity: 0.14,
+          rotate: degrees(45)
+        });
 
-      // Bottom Bar
-      page.drawText(`Watermark Verification ID: ${roll} - SKC Security Gate`, {
-        x: 40,
-        y: 12,
-        size: 8,
-        font: regularFont,
-        color: rgb(0.6, 0.6, 0.6)
-      });
+        page.drawText(`LICENSED TO: ${name} [${roll}]`.substring(0, 60), {
+          x: Math.max(20, width / 2 - 180),
+          y: Math.max(20, height / 2 - 90),
+          size: 20,
+          font: font,
+          color: rgb(0.1, 0.2, 0.5),
+          opacity: 0.15,
+          rotate: degrees(45)
+        });
+
+        page.drawText(`Watermark Verification ID: ${roll} - SKC Security Gate`.substring(0, 80), {
+          x: 40,
+          y: 12,
+          size: 8,
+          font: regularFont,
+          color: rgb(0.6, 0.6, 0.6)
+        });
+      }
+
+      outputBytes = Buffer.from(await pdfDoc.save());
+    } catch (wmErr) {
+      console.warn('Watermark skipped, serving original PDF:', wmErr.message);
+      outputBytes = existingPdfBytes;
     }
 
-    const watermarkedPdfBytes = await pdfDoc.save();
-
+    const safeDownloadName = `SKC_DEFENCE_${cleanFilename.replace(/\s+/g, '_')}`;
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="SKC_DEFENCE_${cleanFilename}"`);
-    res.send(Buffer.from(watermarkedPdfBytes));
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+    res.setHeader('Content-Length', outputBytes.length);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(outputBytes);
   } catch (err) {
-    console.error('Watermarking error:', err);
-    res.status(500).send('Watermarking failed');
+    console.error('PDF download error:', err);
+    res.status(500).send('PDF download failed');
+  }
+});
+
+// 15B. Admin Database Backup & Restore (Prevents Loss on Redeploy)
+app.get('/api/admin/export-db', requireAdmin, (req, res) => {
+  try {
+    const db = readDb();
+    const payload = JSON.stringify(db, null, 2);
+    const dateTag = getIstDateStr();
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="skc_backup_${dateTag}.json"`);
+    res.send(payload);
+  } catch (e) {
+    res.status(500).json({ success: false, message: 'Failed to export database backup' });
+  }
+});
+
+app.post('/api/admin/import-db', requireAdmin, (req, res) => {
+  try {
+    const incoming = req.body && req.body.data ? req.body.data : req.body;
+    if (!incoming || typeof incoming !== 'object' || !incoming.academy) {
+      return res.status(400).json({ success: false, message: 'Invalid backup JSON file' });
+    }
+    writeDb(incoming);
+    res.json({ success: true, message: 'Database restored successfully!' });
+  } catch (e) {
+    res.status(500).json({ success: false, message: 'Failed to import database backup' });
   }
 });
 

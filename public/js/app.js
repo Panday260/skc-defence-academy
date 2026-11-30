@@ -1081,11 +1081,11 @@ const App = {
         <div class="content-card-body" style="padding:1.25rem; display:flex; flex-direction:column; height:100%;">
           
           <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.5rem; flex-wrap:wrap;">
-            <span class="batch-badge" style="background:${isLive ? '#dcfce7' : '#f1f5f9'}; color:${isLive ? '#15803d' : '#475569'}; font-weight:800; font-size:0.75rem;">
-              ${isLive ? '🟢 LIVE NOW (10 AM - 5 PM)' : (isClosed ? '🔒 WINDOW CLOSED' : '⏳ STARTS 10:00 AM')}
+            <span class="batch-badge" style="background:${test.isDailyLive ? (isLive ? '#dcfce7' : '#f1f5f9') : '#dbeafe'}; color:${test.isDailyLive ? (isLive ? '#15803d' : '#475569') : '#1d4ed8'}; font-weight:800; font-size:0.75rem;">
+              ${test.isDailyLive ? (isLive ? '🟢 LIVE NOW (10 AM - 5 PM)' : (isClosed ? '🔒 WINDOW CLOSED' : '⏳ STARTS 10:00 AM')) : (test.htmlUrl ? '🖥️ INTERACTIVE CBT MOCK' : '🟢 FREE MOCK TEST')}
             </span>
             <span style="font-size:0.75rem; color:#64748b; font-weight:600;">
-              Free Access • ${test.exam}
+              Free Access • ${test.exam || 'Agniveer'}
             </span>
           </div>
 
@@ -1098,7 +1098,7 @@ const App = {
           </p>
 
           <div style="display:flex; gap:0.6rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.4rem 0.65rem; margin-bottom:0.85rem; font-size:0.78rem; color:#334155; flex-wrap:wrap;">
-            <span>📊 <strong>${test.questions ? test.questions.length : 20} Qs</strong></span>
+            <span>📊 <strong>${(test.questions && test.questions.length > 0) ? (test.questions.length + ' Qs') : (test.htmlUrl ? 'HTML CBT Test' : 'PDF Paper')}</strong></span>
             <span>⏱️ <strong>${test.durationMinutes || 15} Mins</strong></span>
             <span>🎯 <strong>+${test.positiveMarks || 1} / -${test.negativeMarks || 0.25}</strong></span>
             <span>🏆 <strong>All-India Ranking</strong></span>
@@ -1107,7 +1107,7 @@ const App = {
           <div style="margin-top:auto; display:flex; flex-direction:column; gap:0.5rem;">
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
               <button class="btn btn-primary" style="flex:1; min-width:140px; font-weight:800; font-size:0.85rem; padding:0.55rem; background:#0284c7; border-color:#0284c7;" onclick="App.startDailyLiveTest('${test.id}')">
-                ${isLive ? '🚀 Attempt Live Test' : (isClosed ? '📝 Practice in Review Mode' : '▶ Start Test')}
+                ${test.isDailyLive ? (isLive ? '🚀 Attempt Live Test' : (isClosed ? '📝 Practice in Review Mode' : '▶ Start Test')) : (test.htmlUrl ? '🖥️ Launch Interactive Mock' : '🚀 Start Free Test')}
               </button>
               <button class="btn btn-defence" style="flex:1; min-width:130px; font-weight:700; font-size:0.82rem; padding:0.55rem;" onclick="App.openLeaderboardModal('${test.id}')">
                 🏆 View Leaderboard
@@ -1167,15 +1167,39 @@ const App = {
   },
 
   launchTest(testId) {
-    const test = this.state.freeTests.find(t => t.id === testId) ||
-                 this.state.paidTestSeries.flatMap(s => s.tests || []).find(t => t.id === testId);
+    const test = (this.state.freeTests || []).find(t => t.id === testId) ||
+                 (this.state.paidTestSeries || []).flatMap(s => s.tests || []).find(t => t.id === testId);
     if (!test) return alert('Test paper not found');
 
-    this.navigateTo('test-viewport');
-    window.cbtEngineInstance = new CBTTestEngine(test, (result) => {
-      App.showScorecard(result);
-    });
-    window.cbtEngineInstance.start();
+    const hasQuestions = Array.isArray(test.questions) && test.questions.length > 0;
+
+    // 1. Prefer interactive uploaded HTML Quiz if no structured CBT JSON questions exist (or HTML mock mode)
+    if (test.htmlUrl && !hasQuestions) {
+      this.launchHtmlQuiz(test.htmlUrl, test.title);
+      return;
+    }
+
+    // 2. If structured CBT questions exist, start the CBT Online Test Engine
+    if (hasQuestions) {
+      this.navigateTo('test-viewport');
+      window.cbtEngineInstance = new CBTTestEngine(test, (result) => {
+        App.showScorecard(result);
+      });
+      window.cbtEngineInstance.start();
+      return;
+    }
+
+    // 3. Fallback if test only has an HTML URL or PDF Paper attached
+    if (test.htmlUrl) {
+      this.launchHtmlQuiz(test.htmlUrl, test.title);
+      return;
+    }
+    if (test.pdfUrl) {
+      this.previewPdf(test.pdfUrl);
+      return;
+    }
+
+    alert('⚠️ इस टेस्ट में अभी कोई प्रश्न (Questions) या HTML क्विज़ फाइल अपलोड नहीं की गई है।\n\nAdmin Panel में जाकर Edit बटन से HTML Quiz या Questions जोड़ें।');
   },
 
   showScorecard(result) {
@@ -1366,9 +1390,14 @@ const App = {
           Available Full Length Mocks (${currentSeries.tests ? currentSeries.tests.length : 0})
         </h4>
         ${isAdmin ? `
-        <button class="btn btn-secondary" style="background:#0a192f; color:#fff; font-size:0.85rem;" onclick="App.openUploadModal('paid-test', '${this.state.selectedPtsCategory}')">
-          + 📤 Upload Mock Test (${this.state.selectedPtsCategory})
-        </button>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+          <button class="btn btn-secondary" style="background:#0a192f; color:#fff; font-size:0.85rem;" onclick="App.openUploadModal('paid-test', '${this.state.selectedPtsCategory}')">
+            + 📤 Upload Mock Test (${this.state.selectedPtsCategory})
+          </button>
+          <button class="btn btn-primary" style="font-size:0.85rem;" onclick="App.openAddTestModal('${this.state.selectedPtsCategory}')">
+            + 🛠️ Create CBT Questions
+          </button>
+        </div>
         ` : ''}
       </div>
 
@@ -1391,7 +1420,7 @@ const App = {
             <div class="content-card">
               <div class="content-card-body">
                 <h4>${t.title}</h4>
-                <p>Total Questions: ${t.questions ? t.questions.length : 50} • ${t.durationMinutes} Mins</p>
+                <p>${(t.questions && t.questions.length > 0) ? ('Total Questions: ' + t.questions.length) : (t.htmlUrl ? 'Interactive HTML CBT Mock' : 'PDF Question Paper')} • ${t.durationMinutes || 45} Mins</p>
                 <div style="margin-top:auto;">
                   ${isPurchased ? `
                     <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
@@ -3376,11 +3405,54 @@ ${eb.previewText || 'Sample preview chapter...'}
       category: 'Current Affairs',
       duration: testDuration,
       durationMinutes: testDuration,
+      totalMarks: questions.length,
       maxMarks: questions.length,
-      positiveMark: 1,
-      negativeMark: 0.25,
-      instructions: 'Bilingual CBT Mock Test (Hindi / English). +1 Mark for Correct Answer, -0.25 Negative Marking. Timer starts upon test initialization.',
+      positiveMarks: 1,
+      negativeMarks: 0.25,
+      instructions: 'Authentic Current Affairs CBT Mock Test. +1 Mark for Correct Answer, -0.25 Negative Marking. Timer starts upon test initialization.',
       questions: questions
+    };
+
+    this.navigateTo('test-viewport');
+    window.cbtEngineInstance = new CBTTestEngine(testObj, (result) => {
+      App.showScorecard(result);
+    });
+    window.cbtEngineInstance.start();
+  },
+
+  startCaMonthlyMock(monthName) {
+    if (!this.state.user) {
+      alert('🔒 बिना लॉगिन के कोई भी मॉक टेस्ट नहीं दिया जा सकता। कृपया पहले लॉगिन करें।');
+      this.openLoginModal();
+      return;
+    }
+    const hasAccess = this.hasBatchAccess('ca_batch') || this.hasBatchAccess('ca_99') || (this.state.user && this.state.user.role === 'admin');
+    if (!hasAccess) {
+      alert('🔒 यह टेस्ट केवल Current Affairs पेड बैच (₹99) के छात्रों के लिए है। बिना फीस जमा किए इसे नहीं दिया जा सकता।\n\nकृपया अभी बैच एनरोल करें।');
+      this.openCheckoutModal('course', 'ca_batch', 'Current Affairs Special Batch (Daily • Weekly • Monthly)', 99);
+      return;
+    }
+
+    const ca = this.state.currentAffairs || { weekly: [], monthly: [] };
+    const monthWeeks = (ca.weekly || []).filter(w => (w.month || '').trim().toLowerCase() === (monthName || '').trim().toLowerCase());
+    const compiledQuestions = monthWeeks.flatMap(w => w.mockQuestions || []);
+    if (compiledQuestions.length === 0) {
+      return alert('Monthly Mega Mock questions are being updated for ' + monthName);
+    }
+
+    const testDuration = compiledQuestions.length;
+    const testObj = {
+      id: 'ca_monthly_mock_' + monthName.toLowerCase().replace(/\s+/g, '_'),
+      title: `${monthName} Complete Monthly Revision Mega Mock`,
+      category: 'Current Affairs Monthly',
+      duration: testDuration,
+      durationMinutes: testDuration,
+      totalMarks: compiledQuestions.length,
+      maxMarks: compiledQuestions.length,
+      positiveMarks: 1,
+      negativeMarks: 0.25,
+      instructions: `Compiled ${monthName} Mega CBT Mock Test (${compiledQuestions.length} Questions from all Weekly Sessions). +1 Correct, -0.25 Wrong.`,
+      questions: compiledQuestions
     };
 
     this.navigateTo('test-viewport');
@@ -3477,12 +3549,19 @@ ${eb.previewText || 'Sample preview chapter...'}
     const weekly = ca.weekly || [];
     const monthly = ca.monthly || [];
 
-    // Distinct list of months (January to April - 4 Months)
+    // Distinct list of months (January 2026 to November 2026)
     const defaultMonths = [
-      { name: 'January 2026', badge: '📁 4 Weekly Mocks & PDF', icon: '📅', count: 4 },
-      { name: 'February 2026', badge: '📁 4 Weekly Mocks & PDF', icon: '📅', count: 4 },
-      { name: 'March 2026', badge: '📁 4 Weekly Mocks & PDF', icon: '📅', count: 4 },
-      { name: 'April 2026', badge: '📁 4 Weekly Mocks & PDF', icon: '📅', count: 4 }
+      { name: 'January 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'February 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'March 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'April 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'May 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'June 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'July 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'August 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'September 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'October 2026', badge: '📁 4 Weekly Mocks & PDFs', icon: '📅', count: 4 },
+      { name: 'November 2026', badge: '📁 3 Weekly Mocks & PDFs', icon: '🔥', isCurrent: true, count: 3 }
     ];
 
     const months = (ca.months && ca.months.length > 0) ? ca.months : defaultMonths;
@@ -3817,10 +3896,10 @@ ${eb.previewText || 'Sample preview chapter...'}
 
                       <!-- Test Specs Row -->
                       <div style="display:flex; gap:0.75rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.4rem 0.65rem; margin-bottom:0.75rem; font-size:0.78rem; color:#334155; flex-wrap:wrap;">
-                        <span>📝 <strong>${w.questionsCount || 30} Qs</strong></span>
-                        <span>⏱️ <strong>${w.durationMins || 25} Mins</strong></span>
+                        <span>📝 <strong>${(w.mockQuestions && w.mockQuestions.length) || w.questionsCount || 15} Qs</strong></span>
+                        <span>⏱️ <strong>${w.durationMins || (w.mockQuestions && w.mockQuestions.length) || 15} Mins</strong></span>
                         <span>⚖️ <strong>+1, -0.25 Marking</strong></span>
-                        <span>🌐 <strong>Bilingual</strong></span>
+                        <span>📄 <strong>PDF Matched</strong></span>
                       </div>
 
                       <p style="margin:0 0 0.75rem 0; font-size:0.83rem; color:#475569; line-height:1.4;">
@@ -3911,14 +3990,19 @@ ${eb.previewText || 'Sample preview chapter...'}
                     </p>
 
                     <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:0.6rem 0.8rem; margin-bottom:1rem; font-size:0.8rem; color:#1e40af;">
-                      🎯 <strong>Includes 200+ Practice MCQs</strong> with comprehensive explanations and revision summaries.
+                      🎯 <strong>Includes ${m.questionsCount || 50}+ Monthly Revision MCQs</strong> matching all weekly PDFs + downloadable digest.
                     </div>
 
                     <!-- Actions -->
                     <div style="margin-top:auto; display:flex; flex-direction:column; gap:0.5rem;">
                       ${isUnlocked ? `
                         <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                          <button class="btn btn-primary" style="flex:1; min-width:140px; font-weight:800; font-size:0.85rem; padding:0.55rem; background:#0284c7; border-color:#0284c7;" onclick="App.downloadWatermarkedPdf('${m.pdfUrl}')">
+                          ${m.month ? `
+                            <button class="btn btn-primary" style="flex:1; min-width:140px; font-weight:800; font-size:0.85rem; padding:0.55rem; background:#0284c7; border-color:#0284c7;" onclick="App.startCaMonthlyMock('${m.month}')">
+                              🚀 Attempt Mega Mock (${m.questionsCount || 50} Qs)
+                            </button>
+                          ` : ''}
+                          <button class="btn btn-defence" style="flex:1; min-width:140px; font-weight:800; font-size:0.85rem; padding:0.55rem;" onclick="App.downloadWatermarkedPdf('${m.pdfUrl}')">
                             ⬇ Download Digest PDF
                           </button>
                         </div>
@@ -6040,7 +6124,12 @@ ${eb.previewText || 'Sample preview chapter...'}
   // 13. Dynamic PDF Watermarking Download
   // "Piracy Protection:- when students download pdf automatically SKC DEFENCE ACADEMY watermark comes in downloaded pdf file"
   downloadWatermarkedPdf(pdfPath) {
-    if (pdfPath && (pdfPath.includes('ca_weekly') || pdfPath.includes('ca_monthly'))) {
+    if (!pdfPath) {
+      alert('⚠️ इस टेस्ट या सेक्शन के लिए कोई PDF फाइल उपलब्ध नहीं है।');
+      return;
+    }
+    const isCurrentAffairsPdf = pdfPath.includes('ca_weekly') || pdfPath.includes('ca_monthly') || this.state.activeView === 'current-affairs';
+    if (isCurrentAffairsPdf) {
       if (!this.state.user) {
         alert('🔒 बिना लॉगिन के कोई भी पीडीएफ डाउनलोड नहीं की जा सकती। कृपया पहले लॉगिन करें।');
         this.openLoginModal();
@@ -6054,13 +6143,14 @@ ${eb.previewText || 'Sample preview chapter...'}
       }
     }
     const user = this.state.user || { name: 'Aspirant', phone: 'Verified', id: 'SKC-999' };
-    const cleanFilename = pdfPath.split('/').pop();
-    const downloadUrl = `/api/pdf/download?file=${cleanFilename}&studentName=${encodeURIComponent(user.name)}&studentPhone=${encodeURIComponent(user.phone)}&studentId=${encodeURIComponent(user.id)}`;
-    
+    let cleanFilename = pdfPath.split('/').pop();
+    try { cleanFilename = decodeURIComponent(cleanFilename); } catch (e) {}
+    const downloadUrl = `/api/pdf/download?file=${encodeURIComponent(cleanFilename)}&studentName=${encodeURIComponent(user.name)}&studentPhone=${encodeURIComponent(user.phone)}&studentId=${encodeURIComponent(user.id)}`;
+
     // Trigger download
     const link = document.createElement('a');
     link.href = downloadUrl;
-    link.download = `SKC_DEFENCE_${cleanFilename}`;
+    link.download = `SKC_DEFENCE_${cleanFilename.replace(/\s+/g, '_')}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -6744,9 +6834,21 @@ ${eb.previewText || 'Sample preview chapter...'}
               <input type="number" step="0.05" id="eft-neg" class="form-control" value="${item.negativeMarks || 0.25}" required>
             </div>
           </div>
-          <div class="form-group" style="margin-bottom:1rem;">
+          <div class="form-group" style="margin-bottom:0.75rem;">
             <label class="form-label">Instructions / Exam Rules</label>
             <textarea id="eft-instructions" class="form-control" rows="2">${item.instructions || ''}</textarea>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
+            <div class="form-group">
+              <label class="form-label">📑 Replace PDF Paper (Optional)</label>
+              <input type="file" id="eft-pdf" class="form-control" accept=".pdf">
+              ${item.pdfUrl ? `<span style="font-size:0.72rem; color:#15803d;">✓ Existing PDF attached</span>` : `<span style="font-size:0.72rem; color:#64748b;">No PDF currently</span>`}
+            </div>
+            <div class="form-group">
+              <label class="form-label">🖥️ Replace HTML CBT Quiz (Optional)</label>
+              <input type="file" id="eft-html" class="form-control" accept=".html,.htm">
+              ${item.htmlUrl ? `<span style="font-size:0.72rem; color:#15803d;">✓ Existing HTML quiz attached</span>` : `<span style="font-size:0.72rem; color:#64748b;">Upload .html exam file</span>`}
+            </div>
           </div>
           <button type="submit" id="eft-submit-btn" class="btn btn-primary" style="width:100%; padding:0.75rem;">
             💾 Update Free Test
@@ -6765,7 +6867,7 @@ ${eb.previewText || 'Sample preview chapter...'}
             <label class="form-label">Mock Test Title</label>
             <input type="text" id="ept-title" class="form-control" required value="${test.title || ''}">
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.75rem; margin-bottom:0.75rem;">
             <div class="form-group">
               <label class="form-label">Duration (Mins)</label>
               <input type="number" id="ept-duration" class="form-control" value="${test.durationMinutes || 45}" required>
@@ -6777,6 +6879,18 @@ ${eb.previewText || 'Sample preview chapter...'}
             <div class="form-group">
               <label class="form-label">Positive Mark</label>
               <input type="number" step="0.25" id="ept-pos" class="form-control" value="${test.positiveMarks || 1.0}">
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
+            <div class="form-group">
+              <label class="form-label">📑 Replace PDF Paper (Optional)</label>
+              <input type="file" id="ept-pdf" class="form-control" accept=".pdf">
+              ${test.pdfUrl ? `<span style="font-size:0.72rem; color:#15803d;">✓ Existing PDF attached</span>` : ''}
+            </div>
+            <div class="form-group">
+              <label class="form-label">🖥️ Replace HTML CBT Quiz (Optional)</label>
+              <input type="file" id="ept-html" class="form-control" accept=".html,.htm">
+              ${test.htmlUrl ? `<span style="font-size:0.72rem; color:#15803d;">✓ Existing HTML quiz attached</span>` : ''}
             </div>
           </div>
           <button type="submit" id="ept-submit-btn" class="btn btn-primary" style="width:100%; padding:0.75rem;">
@@ -7394,6 +7508,15 @@ ${eb.previewText || 'Sample preview chapter...'}
       formData.append('negativeMarks', document.getElementById('eft-neg').value);
       formData.append('instructions', document.getElementById('eft-instructions').value.trim());
 
+      const pdfInput = document.getElementById('eft-pdf');
+      if (pdfInput && pdfInput.files && pdfInput.files[0]) {
+        formData.append('pdfFile', pdfInput.files[0]);
+      }
+      const htmlInput = document.getElementById('eft-html');
+      if (htmlInput && htmlInput.files && htmlInput.files[0]) {
+        formData.append('htmlFile', htmlInput.files[0]);
+      }
+
       const res = await fetch(`/api/free-tests/${testId}`, {
         method: 'PUT',
         headers: {
@@ -7479,6 +7602,15 @@ ${eb.previewText || 'Sample preview chapter...'}
       formData.append('durationMinutes', document.getElementById('ept-duration').value);
       formData.append('totalMarks', document.getElementById('ept-marks').value);
       formData.append('positiveMarks', document.getElementById('ept-pos').value);
+
+      const pdfInput = document.getElementById('ept-pdf');
+      if (pdfInput && pdfInput.files && pdfInput.files[0]) {
+        formData.append('pdfFile', pdfInput.files[0]);
+      }
+      const htmlInput = document.getElementById('ept-html');
+      if (htmlInput && htmlInput.files && htmlInput.files[0]) {
+        formData.append('htmlFile', htmlInput.files[0]);
+      }
 
       const res = await fetch(`/api/paid-test-series/${category}/tests/${testId}`, {
         method: 'PUT',
@@ -8089,8 +8221,36 @@ ${eb.previewText || 'Sample preview chapter...'}
   },
 
   startHtmlMock(title) {
-    alert(`Starting interactive HTML mock: ${title}`);
-    this.launchTest('ft_1');
+    const match = (this.state.freeTests || []).find(t => t.title === title || t.htmlUrl) || (this.state.freeTests || [])[0];
+    if (match) {
+      this.launchTest(match.id);
+    } else {
+      this.navigateTo('free-test-series');
+    }
+  },
+
+  async exportAdminDbBackup() {
+    if (!this.ensureAdmin()) return;
+    try {
+      const res = await fetch('/api/admin/export-db', {
+        headers: {
+          'X-Admin-Pin': this.getAdminPin(),
+          'X-Admin-Role': 'admin'
+        }
+      });
+      if (!res.ok) throw new Error('Backup export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `skc_backup_${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Backup export error: ' + err.message);
+    }
   },
 
   toggleDigitalBoardMode() {

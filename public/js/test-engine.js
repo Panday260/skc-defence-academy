@@ -5,19 +5,59 @@
 
 class CBTTestEngine {
   constructor(testData, onComplete) {
-    this.test = testData;
+    const rawQuestions = Array.isArray(testData.questions) ? testData.questions : [];
+    const normalizedQuestions = rawQuestions.map((q, idx) => ({
+      ...q,
+      id: (q && q.id !== undefined && q.id !== null && q.id !== '') ? q.id : `q_${idx + 1}`,
+      section: (q && q.section) || testData.category || 'General',
+      options: Array.isArray(q && q.options) ? q.options : []
+    }));
+
+    const posMarks = Number(testData.positiveMarks ?? testData.positiveMark ?? 1.0);
+    const negMarks = Number(testData.negativeMarks ?? testData.negativeMark ?? 0.25);
+    const defaultMins = normalizedQuestions.length > 0 ? normalizedQuestions.length : 15;
+    const durationMins = Number(testData.durationMinutes || testData.duration || defaultMins);
+    const totalMarks = Number(testData.totalMarks ?? testData.maxMarks ?? (normalizedQuestions.length * posMarks));
+
+    this.test = {
+      ...testData,
+      questions: normalizedQuestions,
+      positiveMarks: posMarks,
+      negativeMarks: negMarks,
+      durationMinutes: durationMins,
+      totalMarks: totalMarks
+    };
     this.onComplete = onComplete;
     this.currentIndex = 0;
     this.userAnswers = {}; // { questionId: selectedOptionIndex }
     this.reviewFlags = {}; // { questionId: boolean }
     this.visitedFlags = { 0: true };
-    this.timeRemainingSeconds = (this.test.durationMinutes || this.test.duration || (this.test.questions ? this.test.questions.length : 10)) * 60;
+    this.timeRemainingSeconds = Math.max(60, durationMins * 60);
     this.totalDurationSeconds = this.timeRemainingSeconds;
     this.timerInterval = null;
     this.startTime = Date.now();
   }
 
   start() {
+    if (!this.test.questions || this.test.questions.length === 0) {
+      const container = document.getElementById('cbt-viewport');
+      if (container) {
+        container.innerHTML = `
+          <div style="max-width:620px; margin:2.5rem auto; background:#fff; border:2px solid #cbd5e1; border-radius:14px; padding:2rem; text-align:center; box-shadow:0 8px 24px rgba(0,0,0,0.06);">
+            <div style="font-size:2.6rem; margin-bottom:0.75rem;">📋</div>
+            <h3 style="color:#0a192f; margin:0 0 0.5rem;">${this.test.title || 'Mock Test'}</h3>
+            <p style="color:#64748b; font-size:0.92rem; line-height:1.5; margin-bottom:1.25rem;">
+              No interactive CBT questions found inside this test paper. If you uploaded an HTML quiz or PDF paper, please open it via the PDF/HTML viewer button or re-upload the HTML quiz file.
+            </p>
+            <div style="display:flex; justify-content:center; gap:0.75rem; flex-wrap:wrap;">
+              ${this.test.pdfUrl ? `<button class="btn btn-primary" onclick="App.downloadWatermarkedPdf('${this.test.pdfUrl}')">⬇ Download Question PDF</button>` : ''}
+              <button class="btn btn-outline" onclick="App.navigateTo('free-test-series')">← Back to Tests</button>
+            </div>
+          </div>
+        `;
+      }
+      return;
+    }
     this.renderLayout();
     this.startTimer();
     this.showQuestion(0);
