@@ -1,0 +1,119 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "data/db.json",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/uploads/pdfs/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/pdfs/$1"
+    },
+    {
+      "source": "/uploads/selections/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/selections/$1"
+    },
+    {
+      "source": "/uploads/quizzes/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/quizzes/$1"
+    },
+    {
+      "source": "/uploads/courses/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/courses/$1"
+    },
+    {
+      "source": "/uploads/html_mocks/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/html_mocks/$1"
+    },
+    {
+      "source": "/uploads/srt_mocks/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/srt_mocks/$1"
+    },
+    {
+      "source": "/uploads/srt_pdfs/(.*)",
+      "destination": "https://skc-defence-academy.onrender.com/uploads/srt_pdfs/$1"
+    },
+    {
+      "destination": "/api/index",
+      "source": "/api/(.*)"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/home"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/login"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/current-affairs"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/paid-courses"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/free-test-series"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/our-selections"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/paid-test-series"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/ebooks"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/pyq-pdfs"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/syllabus"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/social-links"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/phase2"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/my-courses"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/admin-panel"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/course-classroom"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/phase2-classroom"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/quiz-portal"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/test-viewport"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/srt-viewport"
+    }
+  ]
+}

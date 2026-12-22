@@ -129,12 +129,6 @@ const App = {
     this.updateUserUI();
     this.applyTargetExamFilter();
 
-    // If student/visitor has not registered or logged in, show onboarding modal
-    if (!this.state.user) {
-      setTimeout(() => {
-        this.openLoginModal();
-      }, 700);
-    }
   },
 
   getAdminPin() {
@@ -142,6 +136,55 @@ const App = {
       return localStorage.getItem('skc_admin_pin') || this.state.user.adminPin || '';
     }
     return '';
+  },
+
+
+  // Large files cannot pass through a Vercel function (4.5MB body limit),
+  // so upload them browser -> Vercel Blob directly and send the save route
+  // the resulting URL instead. Small files keep the normal form upload.
+  // If direct upload is unavailable (local/Render), files stay in the form
+  // and the server handles them as before.
+  async prepareLargeUploads(formData) {
+    const LIMIT = 3.5 * 1024 * 1024;
+    const entries = [...formData.entries()].filter(([, v]) => v instanceof File && v.size > 0);
+    let total = entries.reduce((sum, [, f]) => sum + f.size, 0);
+    if (total <= LIMIT) return;
+    let uploadFn = null;
+    for (const [field, file] of entries.sort((a, b) => b[1].size - a[1].size)) {
+      if (total <= LIMIT) break;
+      if (!uploadFn) {
+        try {
+          const mod = await import('https://esm.sh/@vercel/blob@3.0.1/client');
+          uploadFn = mod.upload;
+        } catch (e) {
+          console.warn('Blob client unavailable, using form upload:', e.message);
+          return;
+        }
+      }
+      const ext = (file.name.match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase();
+      const folder = ext === '.html' || ext === '.htm' ? 'quizzes'
+        : ext === '.pdf' || file.type === 'application/pdf' ? 'pdfs' : 'selections';
+      const pathname = `uploads/${folder}/${field}-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      let blob;
+      try {
+        blob = await uploadFn(pathname, file, {
+          access: 'public',
+          handleUploadUrl: '/api/upload/client-token',
+          headers: { 'x-admin-pin': this.getAdminPin() },
+          multipart: file.size > 20 * 1024 * 1024,
+        });
+      } catch (e) {
+        // Direct upload unavailable (e.g. local/Render without Blob):
+        // keep the file in the form; the server handles it as before.
+        console.warn('Direct upload unavailable, using form upload:', e.message);
+        return;
+      }
+      formData.delete(field);
+      formData.append(field + 'Url', blob.url);
+      formData.append(field + 'Name', file.name);
+      formData.append(field + 'Size', String(file.size));
+      total -= file.size;
+    }
   },
 
   updateUserUI() {
@@ -193,33 +236,112 @@ const App = {
   },
 
   openOnboardingModal() {
-    this.openLoginModal();
+    // Target exam change / profile: login page ka Create Account form,
+    // existing details bhare hue (process wahi purana /api/users/auth).
+    this._loginForceForm = true;
+    this.openLoginModal('create');
   },
 
-  openLoginModal() {
-    if (this.state.user && this.state.user.role !== 'admin') {
-      const nameInput = document.getElementById('auth-name-input');
-      const phoneInput = document.getElementById('auth-phone-input');
+  openLoginModal(tab) {
+    // Purane saare call sites (header, checkout/access guard, target exam)
+    // ab popup ki jagah /login page kholte hain. Jahan se aaye, login ke
+    // baad wahi page wapas khulega.
+    if (this.state.activeView && this.state.activeView !== 'login') {
+      this._loginReturnView = this.state.activeView;
+    }
+    this._loginTab = tab === 'create' ? 'create' : 'signin';
+    if (this.state.activeView === 'login') {
+      this.renderLoginPage();
+    } else {
+      this.navigateTo('login');
+    }
+  },
+
+  switchLoginTab(tab) {
+    this._loginTab = tab === 'create' ? 'create' : 'signin';
+    this._loginForceForm = true;
+    this.renderLoginPage();
+  },
+
+  showLoginError(mode, message) {
+    const box = document.getElementById('login-error-' + mode);
+    if (box) {
+      box.textContent = message || '';
+      box.hidden = !message;
+    }
+  },
+
+  renderLoginPage() {
+    const already = document.getElementById('login-already');
+    const forms = document.getElementById('login-forms');
+    if (!already || !forms) return;
+    const user = this.state.user;
+    if (user && !this._loginForceForm) {
+      forms.hidden = true;
+      already.hidden = false;
+      const first = String(user.name || 'Student').split(' ')[0];
+      already.innerHTML = `
+        <div class="login-already-avatar">${String(user.name || 'S').charAt(0).toUpperCase()}</div>
+        <h3>Welcome back, ${first}!</h3>
+        <p>Aap pehle se login ho. Target Exam: <strong>${this.getExamLabel(this.state.targetExam || user.targetExam || 'airforce')}</strong></p>
+        <button type="button" class="login-submit" onclick="App.navigateTo('home')">Go to Home</button>
+        <button type="button" class="login-secondary" onclick="App.navigateTo('my-courses')">My Library</button>
+        <button type="button" class="login-secondary" onclick="App.openOnboardingModal()">Change Target Exam</button>
+        <button type="button" class="login-logout" onclick="App.logout()">Logout</button>`;
+      return;
+    }
+    already.hidden = true;
+    forms.hidden = false;
+    const tab = this._loginTab === 'create' ? 'create' : 'signin';
+    const signinForm = document.getElementById('login-form-signin');
+    const createForm = document.getElementById('login-form-create');
+    const signinTab = document.getElementById('login-tab-signin');
+    const createTab = document.getElementById('login-tab-create');
+    if (signinForm) signinForm.hidden = tab !== 'signin';
+    if (createForm) createForm.hidden = tab !== 'create';
+    if (signinTab) { signinTab.classList.toggle('active', tab === 'signin'); signinTab.setAttribute('aria-selected', tab === 'signin'); }
+    if (createTab) { createTab.classList.toggle('active', tab === 'create'); createTab.setAttribute('aria-selected', tab === 'create'); }
+    this.showLoginError('signin', '');
+    this.showLoginError('create', '');
+    // Existing student (target exam change) ke details pehle se bhare rahein
+    if (user && user.role !== 'admin') {
+      const set = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+      set('auth-signin-name', user.name); set('auth-signin-phone', user.phone);
+      set('auth-name-input', user.name); set('auth-phone-input', user.phone);
       const examSelect = document.getElementById('auth-exam-select');
-      if (nameInput) nameInput.value = this.state.user.name || '';
-      if (phoneInput) phoneInput.value = this.state.user.phone || '';
       if (examSelect && this.state.targetExam) examSelect.value = this.state.targetExam;
     }
-    this.openModal('login-modal');
   },
 
-  async handleUserAuthSubmit(e) {
+  afterLoginNavigate() {
+    this._loginForceForm = false;
+    const back = this._loginReturnView;
+    this._loginReturnView = null;
+    this.navigateTo(back && back !== 'login' && this.routePaths[back] ? back : 'home');
+  },
+
+  async handleUserAuthSubmit(e, mode) {
     if (e) e.preventDefault();
-    const nameInput = document.getElementById('auth-name-input');
-    const phoneInput = document.getElementById('auth-phone-input');
+    mode = mode === 'create' ? 'create' : 'signin';
+    if (this._authSubmitting) return;
+    const nameInput = document.getElementById(mode === 'create' ? 'auth-name-input' : 'auth-signin-name');
+    const phoneInput = document.getElementById(mode === 'create' ? 'auth-phone-input' : 'auth-signin-phone');
     const examSelect = document.getElementById('auth-exam-select');
+    const submitBtn = document.getElementById('login-submit-' + mode);
 
     const rawName = nameInput ? nameInput.value.trim() : '';
-    const phone = phoneInput ? phoneInput.value.trim() : '';
-    const targetExam = examSelect ? examSelect.value : 'airforce';
+    const phoneRaw = phoneInput ? phoneInput.value.trim() : '';
+    let phoneDigits = phoneRaw.replace(/\D/g, '');
+    if (phoneDigits.length === 12 && phoneDigits.startsWith('91')) phoneDigits = phoneDigits.slice(2);
+    const phone = phoneDigits;
+    const targetExam = mode === 'create'
+      ? (examSelect ? examSelect.value : 'airforce')
+      : (this.state.targetExam || (examSelect ? examSelect.value : 'airforce'));
+    this.showLoginError(mode, '');
 
-    if (!rawName) {
-      alert('Please enter your full name / कृपया अपना पूरा नाम दर्ज करें');
+    if (!rawName || rawName.length < 2) {
+      this.showLoginError(mode, 'Please enter your full name / कृपया अपना पूरा नाम दर्ज करें.');
+      if (nameInput) nameInput.focus();
       return;
     }
 
@@ -238,18 +360,20 @@ const App = {
       };
       localStorage.setItem('skc_active_user', JSON.stringify(this.state.user));
       localStorage.setItem('skc_admin_pin', 'skcadmin2026');
-      this.closeModal('login-modal');
+      this._loginForceForm = false;
       this.updateUserUI();
-      alert('🛡️ Access Granted: Logged in as SKC Coaching Admin!\n\nFull management and editing features are now available.');
       this.navigateTo('admin-panel');
       return;
     }
 
     // Normal Student Registration / Login
-    if (!phone || phone.replace(/\D/g, '').length < 10) {
-      alert('Please enter your 10-digit mobile number / कृपया 10 अंकों का मोबाइल नंबर दर्ज करें');
+    if (phone.length !== 10) {
+      this.showLoginError(mode, 'Sahi 10-digit mobile number dalo / Please enter your 10-digit mobile number.');
+      if (phoneInput) phoneInput.focus();
       return;
     }
+    this._authSubmitting = true;
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = mode === 'create' ? 'Account ban raha hai...' : 'Sign in ho raha hai...'; }
 
     try {
       const res = await fetch('/api/users/auth', {
@@ -265,17 +389,11 @@ const App = {
         localStorage.setItem('skc_target_exam', targetExam);
         localStorage.removeItem('skc_admin_pin');
 
-        this.closeModal('login-modal');
         this.updateUserUI();
         this.applyTargetExamFilter();
-
-        alert(`🎉 Welcome to SKC Defence Academy, ${this.state.user.name}!\n\nTarget Exam: ${this.getExamLabel(targetExam)}\nYour course content and test series have been tailored.`);
-
-        if (targetExam === 'phase2') {
-          this.navigateTo('phase2');
-        } else {
-          this.navigateTo('home');
-        }
+        this.afterLoginNavigate();
+      } else {
+        this.showLoginError(mode, (res && res.message) || 'Login nahi ho paya. Naam aur mobile number check karke dobara try karo.');
       }
     } catch (err) {
       console.error('Auth error:', err);
@@ -283,9 +401,12 @@ const App = {
       this.state.targetExam = targetExam;
       localStorage.setItem('skc_active_user', JSON.stringify(this.state.user));
       localStorage.setItem('skc_target_exam', targetExam);
-      this.closeModal('login-modal');
       this.updateUserUI();
       this.applyTargetExamFilter();
+      this.afterLoginNavigate();
+    } finally {
+      this._authSubmitting = false;
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = mode === 'create' ? 'Create Account' : 'Sign In'; }
     }
   },
 
@@ -294,9 +415,11 @@ const App = {
       localStorage.removeItem('skc_active_user');
       localStorage.removeItem('skc_admin_pin');
       this.state.user = null;
+      this._loginReturnView = null;
+      this._loginForceForm = false;
+      this._loginTab = 'signin';
       this.updateUserUI();
-      this.navigateTo('home');
-      setTimeout(() => this.openLoginModal(), 400);
+      this.navigateTo('login');
     }
   },
 
@@ -373,7 +496,8 @@ const App = {
     'phase2-classroom': '/phase2-classroom',
     'quiz-portal': '/quiz-portal',
     'test-viewport': '/test-viewport',
-    'srt-viewport': '/srt-viewport'
+    'srt-viewport': '/srt-viewport',
+    'login': '/login'
   },
 
   pageTitles: {
@@ -394,7 +518,8 @@ const App = {
     'phase2-classroom': 'Phase-II Classroom | SKC Defence Academy',
     'quiz-portal': 'Quiz Portal | SKC Defence Academy',
     'test-viewport': 'CBT Test | SKC Defence Academy',
-    'srt-viewport': 'SRT Simulator | SKC Defence Academy'
+    'srt-viewport': 'SRT Simulator | SKC Defence Academy',
+    'login': 'Student Login | SKC Defence Academy'
   },
 
   // Internal screens need in-session state (selected course/batch, running
@@ -585,6 +710,7 @@ const App = {
     if (view === 'current-affairs') this.renderCurrentAffairs();
     if (view === 'my-courses') this.renderMyCourses();
     if (view === 'admin-panel') this.renderAdminPanel();
+    if (view === 'login') this.renderLoginPage();
 
     this.updateShellState(view);
 
@@ -3344,6 +3470,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('existingPdfUrl', '/uploads/pdfs/phase2_gd_guide.pdf');
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch(`/api/phase2/${batchId}/pdfs`, {
         method: 'POST',
         headers: {
@@ -5478,6 +5605,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('pdfTitle', title + ' Class Notes.pdf');
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch('/api/phase2/gd-classes', {
         method: 'POST',
         headers: {
@@ -6252,6 +6380,7 @@ ${eb.previewText || 'Sample preview chapter...'}
       formData.append('intake', intake || 'Intake 02/2027');
       formData.append('candidatePhoto', fileInput.files[0]);
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch('/api/selections', {
         method: 'POST',
         headers: {
@@ -6304,7 +6433,10 @@ ${eb.previewText || 'Sample preview chapter...'}
     const user = this.state.user || { name: 'Aspirant', phone: 'Verified', id: 'SKC-999' };
     let cleanFilename = pdfPath.split('/').pop();
     try { cleanFilename = decodeURIComponent(cleanFilename); } catch (e) {}
-    const downloadUrl = `/api/pdf/download?file=${encodeURIComponent(cleanFilename)}&studentName=${encodeURIComponent(user.name)}&studentPhone=${encodeURIComponent(user.phone)}&studentId=${encodeURIComponent(user.id)}`;
+    // Blob-hosted PDFs (new uploads) must pass the full URL; legacy repo
+    // PDFs keep the bare-filename lookup.
+    const fileParam = /^https:\/\//.test(pdfPath) ? pdfPath : cleanFilename;
+    const downloadUrl = `/api/pdf/download?file=${encodeURIComponent(fileParam)}&studentName=${encodeURIComponent(user.name)}&studentPhone=${encodeURIComponent(user.phone)}&studentId=${encodeURIComponent(user.id)}`;
 
     // Trigger download
     const link = document.createElement('a');
@@ -6505,6 +6637,7 @@ ${eb.previewText || 'Sample preview chapter...'}
   async uploadFile(file) {
     const formData = new FormData();
     formData.append('file', file);
+    await this.prepareLargeUploads(formData);
     const res = await fetch('/api/upload', {
       method: 'POST',
       headers: {
@@ -7358,6 +7491,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('thumbnailFile', thumbInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch('/api/courses', {
         method: 'POST',
         headers: {
@@ -7483,6 +7617,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('pdfFile', pdfInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch(`/api/courses/${courseId}/pdfs`, {
         method: 'POST',
         headers: {
@@ -7553,6 +7688,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('pdfFile', pdfInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch(`/api/courses/${courseId}/mocks`, {
         method: 'POST',
         headers: {
@@ -7627,6 +7763,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('htmlFile', htmlInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch('/api/free-tests', {
         method: 'POST',
         headers: {
@@ -7676,6 +7813,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('htmlFile', htmlInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch(`/api/free-tests/${testId}`, {
         method: 'PUT',
         headers: {
@@ -7722,6 +7860,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('htmlFile', htmlInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch(`/api/paid-test-series/${category}/tests`, {
         method: 'POST',
         headers: {
@@ -7771,6 +7910,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         formData.append('htmlFile', htmlInput.files[0]);
       }
 
+      await this.prepareLargeUploads(formData);
       const res = await fetch(`/api/paid-test-series/${category}/tests/${testId}`, {
         method: 'PUT',
         headers: {
@@ -8295,12 +8435,8 @@ ${eb.previewText || 'Sample preview chapter...'}
     if (m) m.classList.remove('open');
   },
 
-  openLoginModal() {
-    this.openModal('login-modal');
-  },
-
   openSignupModal() {
-    this.openModal('signup-modal');
+    this.openLoginModal('create');
   },
 
   extractYoutubeId(url) {

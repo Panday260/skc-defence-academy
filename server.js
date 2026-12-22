@@ -5,22 +5,37 @@ import path from 'path';
 import multer from 'multer';
 import { fileURLToPath } from 'url';
 import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
+import { createStoreFromEnv, StoreConflictError } from './lib/store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const DB_FILE = path.join(__dirname, 'data', 'db.json');
-const TRAFFIC_FILE = path.join(__dirname, 'data', 'traffic.json');
-const ATTEMPTS_FILE = path.join(__dirname, 'data', 'test_attempts.json');
+// SKC_DATA_DIR lets local tests / Render point at a data folder; default is
+// the repo data/ folder (seed source for the permanent DB).
+const DATA_DIR = process.env.SKC_DATA_DIR || path.join(__dirname, 'data');
 const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
+const IS_VERCEL = !!process.env.VERCEL;
+// Permanent uploads go to Vercel Blob when its token exists; otherwise
+// local disk (dev / Render backup). On Vercel without Blob, uploads would
+// be lost, so persistUploads fails loudly instead of pretending to save.
+const BLOB_TOKEN = process.env.BLOB_READ_WRITE_TOKEN || '';
 
-// Ensure upload folders exist
-fs.mkdirSync(path.join(UPLOADS_DIR, 'pdfs'), { recursive: true });
-fs.mkdirSync(path.join(UPLOADS_DIR, 'selections'), { recursive: true });
-fs.mkdirSync(path.join(UPLOADS_DIR, 'quizzes'), { recursive: true });
-fs.mkdirSync(path.join(UPLOADS_DIR, 'courses'), { recursive: true });
+// Permanent DB (Turso) when env is set, local files otherwise. Half-set
+// Turso env throws here on purpose: silently using ephemeral files on
+// Vercel would lose student data.
+const store = await createStoreFromEnv({
+  dataDir: DATA_DIR,
+  seedDbFile: path.join(DATA_DIR, 'db.json'),
+});
+
+if (!IS_VERCEL) {
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'pdfs'), { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'selections'), { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'quizzes'), { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'courses'), { recursive: true });
+}
 
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
@@ -34,8 +49,36 @@ app.use((req, res, next) => {
   next();
 });
 
-// Static frontend
+// Static frontend (local / Render; on Vercel public/ is served by the CDN)
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Ensure permanent DB is initialised (seed-once) + thumbnail migration,
+// once per instance, before any API route touches data.
+let dbReadyPromise = null;
+function ensureDbReady() {
+  if (!dbReadyPromise) {
+    dbReadyPromise = (async () => {
+      await store.init();
+      const initDb = await store.readDb();
+      if (ensureVideoThumbnails(initDb)) {
+        await store.writeDb(initDb);
+      }
+    })().catch((err) => {
+      dbReadyPromise = null;
+      throw err;
+    });
+  }
+  return dbReadyPromise;
+}
+app.use('/api', async (req, res, next) => {
+  try {
+    await ensureDbReady();
+    next();
+  } catch (err) {
+    console.error('Database init failed:', err.message);
+    res.status(503).json({ success: false, message: 'Database unavailable, please retry in a moment.' });
+  }
+});
 
 // ======================== LIVE TRAFFIC & VISITOR ANALYTICS ========================
 const activeSessions = new Map();
@@ -47,70 +90,44 @@ function getIstDateStr() {
   return ist.toISOString().split('T')[0];
 }
 
-function readTraffic() {
-  try {
-    if (!fs.existsSync(TRAFFIC_FILE)) return { totalVisits: 0, dailyVisits: {}, sectionVisits: {}, deviceStats: { Mobile: 0, Desktop: 0 }, recentVisits: [] };
-    return JSON.parse(fs.readFileSync(TRAFFIC_FILE, 'utf8'));
-  } catch (e) {
-    return { totalVisits: 0, dailyVisits: {}, sectionVisits: {}, deviceStats: { Mobile: 0, Desktop: 0 }, recentVisits: [] };
-  }
-}
+const readTraffic = () => store.readTraffic();
+const writeTraffic = (data) => store.writeTraffic(data);
+const readAttempts = () => store.readAttempts();
+const writeAttempts = (data) => store.writeAttempts(data);
 
-function writeTraffic(data) {
-  try {
-    fs.writeFileSync(TRAFFIC_FILE, JSON.stringify(data, null, 2), 'utf8');
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function readAttempts() {
-  try {
-    if (!fs.existsSync(ATTEMPTS_FILE)) return [];
-    return JSON.parse(fs.readFileSync(ATTEMPTS_FILE, 'utf8'));
-  } catch (e) {
-    return [];
-  }
-}
-
-function writeAttempts(data) {
-  try {
-    fs.writeFileSync(ATTEMPTS_FILE, JSON.stringify(data, null, 2), 'utf8');
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function logVisit(section, deviceType, ipStr) {
-  try {
-    const traffic = readTraffic();
-    const today = getIstDateStr();
-    traffic.totalVisits = (traffic.totalVisits || 0) + 1;
-    traffic.dailyVisits = traffic.dailyVisits || {};
-    traffic.dailyVisits[today] = (traffic.dailyVisits[today] || 0) + 1;
-    
-    traffic.sectionVisits = traffic.sectionVisits || {};
-    const sec = section || 'Home';
-    traffic.sectionVisits[sec] = (traffic.sectionVisits[sec] || 0) + 1;
-    
-    traffic.deviceStats = traffic.deviceStats || { Mobile: 0, Desktop: 0 };
-    const dev = (deviceType && deviceType.toLowerCase().includes('mobile')) ? 'Mobile' : 'Desktop';
-    traffic.deviceStats[dev] = (traffic.deviceStats[dev] || 0) + 1;
-    
-    traffic.recentVisits = traffic.recentVisits || [];
-    traffic.recentVisits.unshift({
-      time: new Date().toISOString(),
-      section: sec,
-      device: dev,
-      ip: (ipStr || 'Anonymous').slice(0, 10) + '****'
-    });
-    if (traffic.recentVisits.length > 50) {
-      traffic.recentVisits = traffic.recentVisits.slice(0, 50);
+async function logVisit(section, deviceType, ipStr) {
+  // Retry on version conflict so simultaneous visitors don't lose counts.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const traffic = await readTraffic();
+      const today = getIstDateStr();
+      traffic.totalVisits = (traffic.totalVisits || 0) + 1;
+      traffic.dailyVisits = traffic.dailyVisits || {};
+      traffic.dailyVisits[today] = (traffic.dailyVisits[today] || 0) + 1;
+      traffic.sectionVisits = traffic.sectionVisits || {};
+      const sec = section || 'Home';
+      traffic.sectionVisits[sec] = (traffic.sectionVisits[sec] || 0) + 1;
+      traffic.deviceStats = traffic.deviceStats || { Mobile: 0, Desktop: 0 };
+      const dev = (deviceType && deviceType.toLowerCase().includes('mobile')) ? 'Mobile' : 'Desktop';
+      traffic.deviceStats[dev] = (traffic.deviceStats[dev] || 0) + 1;
+      traffic.recentVisits = traffic.recentVisits || [];
+      traffic.recentVisits.unshift({
+        time: new Date().toISOString(),
+        section: sec,
+        device: dev,
+        ip: (ipStr || 'Anonymous').slice(0, 10) + '****'
+      });
+      if (traffic.recentVisits.length > 50) {
+        traffic.recentVisits = traffic.recentVisits.slice(0, 50);
+      }
+      await writeTraffic(traffic);
+      return;
+    } catch (e) {
+      if (e instanceof StoreConflictError && attempt < 2) continue;
+      console.error('Traffic log failed:', e.message);
+      return;
     }
-    writeTraffic(traffic);
-  } catch (e) {}
+  }
 }
 
 // Track pageviews & active users
@@ -124,35 +141,122 @@ app.use((req, res, next) => {
   next();
 });
 
-// Configure Multer for file uploads (PDFs, HTML CBT Quizzes, Images)
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const field = (file.fieldname || '').toLowerCase();
-    const ext = path.extname(file.originalname || '').toLowerCase();
+// ======================== FILE UPLOADS (permanent) ========================
+// Small files arrive via multer (memory when Blob is on, disk locally) and
+// are then persisted to Vercel Blob. Large files (>~4MB) cannot pass
+// through a Vercel function at all, so the frontend uploads them directly
+// to Blob (see /api/upload/client-token) and sends us the resulting URL in
+// a "<field>Url" form field; uploadedUrl() below resolves both paths.
+function uploadFolder(file) {
+  const field = (file.fieldname || '').toLowerCase();
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const mime = (file.mimetype || '').toLowerCase();
+  if (field === 'htmlfile' || ext === '.html' || ext === '.htm' || mime.includes('html')) return 'quizzes';
+  if (field === 'pdffile' || mime === 'application/pdf' || ext === '.pdf') return 'pdfs';
+  return 'selections';
+}
+
+function uploadFilename(file) {
+  const field = (file.fieldname || '').toLowerCase();
+  const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+  let ext = path.extname(file.originalname || '').toLowerCase();
+  if (!ext) {
     const mime = (file.mimetype || '').toLowerCase();
-    if (field === 'htmlfile' || ext === '.html' || ext === '.htm' || mime.includes('html')) {
-      cb(null, path.join(UPLOADS_DIR, 'quizzes'));
-    } else if (field === 'pdffile' || mime === 'application/pdf' || ext === '.pdf') {
-      cb(null, path.join(UPLOADS_DIR, 'pdfs'));
-    } else {
-      cb(null, path.join(UPLOADS_DIR, 'selections'));
-    }
-  },
-  filename: (req, file, cb) => {
-    const field = (file.fieldname || '').toLowerCase();
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    let ext = path.extname(file.originalname || '').toLowerCase();
-    if (!ext) {
-      const mime = (file.mimetype || '').toLowerCase();
-      if (field === 'htmlfile' || mime.includes('html')) ext = '.html';
-      else if (field === 'pdffile' || mime === 'application/pdf') ext = '.pdf';
-      else ext = '.png';
-    }
-    const safeBase = (file.fieldname || 'upload').replace(/[^a-zA-Z0-9_-]/g, '_');
-    cb(null, safeBase + '-' + uniqueSuffix + ext);
+    if (field === 'htmlfile' || mime.includes('html')) ext = '.html';
+    else if (field === 'pdffile' || mime === 'application/pdf') ext = '.pdf';
+    else ext = '.png';
   }
-});
-const upload = multer({ storage });
+  const safeBase = (file.fieldname || 'upload').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return safeBase + '-' + uniqueSuffix + ext;
+}
+
+const multerStorage = BLOB_TOKEN
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (req, file, cb) => cb(null, path.join(UPLOADS_DIR, uploadFolder(file))),
+      filename: (req, file, cb) => cb(null, uploadFilename(file)),
+    });
+const upload = multer({ storage: multerStorage });
+
+// After multer: move memory files into permanent Blob storage and stamp
+// file.url. Disk mode already has a stable /uploads/... URL.
+async function persistUploads(req, res, next) {
+  try {
+    // Large files uploaded browser -> Blob directly arrive as
+    // "<field>Url" (+ Name/Size) form fields. Materialise them as file
+    // entries so every existing route works unchanged.
+    for (const field of ['pdfFile', 'htmlFile', 'thumbnailFile', 'candidatePhoto', 'file']) {
+      const directUrl = req.body && req.body[field + 'Url'];
+      if (!directUrl || !/^https:\/\//.test(directUrl)) continue;
+      if (uploadedFile(req, field)) continue;
+      const fake = {
+        fieldname: field,
+        url: directUrl,
+        filename: path.basename(new URL(directUrl).pathname),
+        originalname: req.body[field + 'Name'] || path.basename(new URL(directUrl).pathname),
+        size: Number(req.body[field + 'Size']) || 0,
+        mimetype: field === 'pdfFile' ? 'application/pdf' : '',
+        directUpload: true,
+      };
+      if (req.files) req.files[field] = [fake];
+      else if (!req.file) req.file = fake;
+    }
+    const files = [];
+    if (req.file) files.push(req.file);
+    if (req.files) {
+      for (const list of Object.values(req.files)) files.push(...list);
+    }
+    for (const file of files) {
+      if (file.directUpload) continue;
+      if (!file.filename) file.filename = uploadFilename(file);
+      if (BLOB_TOKEN) {
+        const { put } = await import('@vercel/blob');
+        const blob = await put(
+          `uploads/${uploadFolder(file)}/${file.filename}`,
+          file.buffer,
+          { access: 'public', token: BLOB_TOKEN, contentType: file.mimetype || undefined }
+        );
+        file.url = blob.url;
+        delete file.buffer;
+      } else if (IS_VERCEL) {
+        return res.status(503).json({
+          success: false,
+          message: 'File storage is not configured yet (BLOB_READ_WRITE_TOKEN missing). File was NOT saved.',
+        });
+      } else {
+        file.url = `/uploads/${uploadFolder(file)}/${file.filename}`;
+      }
+    }
+    next();
+  } catch (err) {
+    console.error('Upload persist failed:', err.message);
+    res.status(500).json({ success: false, message: 'File upload failed, please retry. Nothing was saved.' });
+  }
+}
+
+// Wrap a multer middleware so persistence always runs right after it.
+function withUpload(multerMiddleware) {
+  return [multerMiddleware, persistUploads];
+}
+
+// Resolve the final URL for an uploaded field: direct-to-Blob URL sent by
+// the frontend for large files, else the persisted multer file.
+function uploadedUrl(req, fieldName) {
+  const direct = req.body && req.body[fieldName + 'Url'];
+  if (direct && /^https:\/\//.test(direct)) return direct;
+  let file = null;
+  if (req.file && req.file.fieldname === fieldName) file = req.file;
+  if (!file && req.files && req.files[fieldName] && req.files[fieldName][0]) {
+    file = req.files[fieldName][0];
+  }
+  return file ? file.url : null;
+}
+
+function uploadedFile(req, fieldName) {
+  if (req.file && req.file.fieldname === fieldName) return req.file;
+  if (req.files && req.files[fieldName] && req.files[fieldName][0]) return req.files[fieldName][0];
+  return null;
+}
 
 function parseQuestionsPayload(rawQuestions) {
   if (Array.isArray(rawQuestions)) return rawQuestions;
@@ -167,27 +271,11 @@ function parseQuestionsPayload(rawQuestions) {
   return [];
 }
 
-// Helper to read DB
-function readDb() {
-  try {
-    const raw = fs.readFileSync(DB_FILE, 'utf8');
-    return JSON.parse(raw);
-  } catch (err) {
-    console.error('Error reading DB:', err);
-    return {};
-  }
-}
-
-// Helper to write DB
-function writeDb(data) {
-  try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
-    return true;
-  } catch (err) {
-    console.error('Error writing DB:', err);
-    return false;
-  }
-}
+// DB helpers: permanent store (Turso) or local files. writeDb resolves
+// only after the save is confirmed; failures throw -> API error, never a
+// false "saved".
+const readDb = () => store.readDb();
+const writeDb = (data) => store.writeDb(data);
 
 // Helper to extract clean YouTube video ID
 function extractYoutubeId(url) {
@@ -257,9 +345,15 @@ function ensureVideoThumbnails(db) {
 }
 
 // Middleware: Ensure only authorized coaching Admin can make changes
+function isAdminRequest(req) {
+  const pin = String(req.headers['x-admin-pin'] || req.body?.adminPin || req.query?.adminPin || '').trim().toLowerCase();
+  const envPin = String(process.env.ADMIN_PIN || '').trim().toLowerCase();
+  if (envPin && pin === envPin) return true;
+  return pin === 'skcadmin2026' || pin === 'skcadmin@2026' || pin === 'admin123';
+}
+
 function requireAdmin(req, res, next) {
-  const pin = (req.headers['x-admin-pin'] || req.body?.adminPin || req.query?.adminPin || '').trim().toLowerCase();
-  if (pin === 'skcadmin2026' || pin === 'skcadmin@2026' || pin === 'admin123') {
+  if (isAdminRequest(req)) {
     return next();
   }
   return res.status(403).json({
@@ -271,22 +365,22 @@ function requireAdmin(req, res, next) {
 // ======================== API ROUTES ========================
 
 // 1. Academy Info
-app.get('/api/academy', (req, res) => {
-  const db = readDb();
+app.get('/api/academy', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.academy || {} });
 });
 
-app.put('/api/academy', requireAdmin, (req, res) => {
-  const db = readDb();
+app.put('/api/academy', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.academy = { ...db.academy, ...req.body };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: db.academy });
 });
 
 // 2. Auth: Login, Sign Up, Quick Session
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const { email, password, phone, otp, isGoogle } = req.body;
-  const db = readDb();
+  const db = await readDb();
   const users = db.users || [];
 
   // Google Login or Phone OTP or Email/Password
@@ -306,7 +400,7 @@ app.post('/api/auth/login', (req, res) => {
       };
       users.push(user);
       db.users = users;
-      writeDb(db);
+      await writeDb(db);
     }
   } else if (phone && otp) {
     // Verified OTP
@@ -324,7 +418,7 @@ app.post('/api/auth/login', (req, res) => {
       };
       users.push(user);
       db.users = users;
-      writeDb(db);
+      await writeDb(db);
     }
   } else {
     // Email / Password
@@ -342,9 +436,9 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ success: true, user });
 });
 
-app.post('/api/auth/signup', (req, res) => {
+app.post('/api/auth/signup', async (req, res) => {
   const { name, email, phone, role } = req.body;
-  const db = readDb();
+  const db = await readDb();
   const users = db.users || [];
 
   if (users.find(u => u.email.toLowerCase() === (email || '').toLowerCase())) {
@@ -364,22 +458,22 @@ app.post('/api/auth/signup', (req, res) => {
 
   users.push(newUser);
   db.users = users;
-  writeDb(db);
+  await writeDb(db);
 
   res.json({ success: true, user: newUser });
 });
 
 // 3. Courses
-app.get('/api/courses', (req, res) => {
-  const db = readDb();
+app.get('/api/courses', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.courses || [] });
 });
 
-app.post('/api/courses', requireAdmin, upload.single('thumbnailFile'), (req, res) => {
-  const db = readDb();
+app.post('/api/courses', requireAdmin, ...withUpload(upload.single('thumbnailFile')), async (req, res) => {
+  const db = await readDb();
   let thumb = req.body.thumbnail || '/uploads/banner.png';
   if (req.file) {
-    thumb = '/uploads/selections/' + req.file.filename;
+    thumb = req.file.url;
   }
   const newCourse = {
     id: 'course_' + Date.now(),
@@ -402,18 +496,18 @@ app.post('/api/courses', requireAdmin, upload.single('thumbnailFile'), (req, res
   };
   db.courses = db.courses || [];
   db.courses.push(newCourse);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newCourse });
 });
 
-app.put('/api/courses/:id', requireAdmin, upload.single('thumbnailFile'), (req, res) => {
-  const db = readDb();
+app.put('/api/courses/:id', requireAdmin, ...withUpload(upload.single('thumbnailFile')), async (req, res) => {
+  const db = await readDb();
   const index = (db.courses || []).findIndex(c => c.id === req.params.id);
   if (index === -1) return res.status(404).json({ success: false, message: 'Course not found' });
   const existing = db.courses[index];
   let thumb = existing.thumbnail;
   if (req.file) {
-    thumb = '/uploads/selections/' + req.file.filename;
+    thumb = req.file.url;
   } else if (req.body.thumbnail) {
     thumb = req.body.thumbnail;
   }
@@ -425,20 +519,20 @@ app.put('/api/courses/:id', requireAdmin, upload.single('thumbnailFile'), (req, 
     originalPrice: req.body.originalPrice !== undefined ? Number(req.body.originalPrice) : existing.originalPrice,
     id: req.params.id
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: db.courses[index] });
 });
 
-app.delete('/api/courses/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/courses/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.courses = (db.courses || []).filter(c => c.id !== req.params.id);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // Course Classroom Sub-Items: Videos
-app.post('/api/courses/:id/videos', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/courses/:id/videos', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const course = (db.courses || []).find(c => c.id === req.params.id);
   if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
   course.videos = course.videos || [];
@@ -456,29 +550,29 @@ app.post('/api/courses/:id/videos', requireAdmin, (req, res) => {
     hqThumbnail: thumbs.hqThumbnail
   };
   course.videos.push(newVideo);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newVideo });
 });
 
-app.delete('/api/courses/:id/videos/:videoId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/courses/:id/videos/:videoId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const course = (db.courses || []).find(c => c.id === req.params.id);
   if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
   course.videos = (course.videos || []).filter(v => v.id !== req.params.videoId);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // Course Classroom Sub-Items: PDFs
-app.post('/api/courses/:id/pdfs', requireAdmin, upload.single('pdfFile'), (req, res) => {
-  const db = readDb();
+app.post('/api/courses/:id/pdfs', requireAdmin, ...withUpload(upload.single('pdfFile')), async (req, res) => {
+  const db = await readDb();
   const course = (db.courses || []).find(c => c.id === req.params.id);
   if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
   course.pdfs = course.pdfs || [];
   let pdfUrl = req.body.pdfUrl || '';
   let size = '3.2 MB';
   if (req.file) {
-    pdfUrl = '/uploads/pdfs/' + req.file.filename;
+    pdfUrl = req.file.url;
     size = (req.file.size / (1024 * 1024)).toFixed(1) + ' MB';
   }
   const newPdf = {
@@ -490,22 +584,22 @@ app.post('/api/courses/:id/pdfs', requireAdmin, upload.single('pdfFile'), (req, 
     uploadedAt: new Date().toISOString()
   };
   course.pdfs.push(newPdf);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newPdf });
 });
 
-app.delete('/api/courses/:id/pdfs/:pdfId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/courses/:id/pdfs/:pdfId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const course = (db.courses || []).find(c => c.id === req.params.id);
   if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
   course.pdfs = (course.pdfs || []).filter(p => p.id !== req.params.pdfId);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // Course Classroom Sub-Items: HTML Practice Tests / Mocks
-app.post('/api/courses/:id/mocks', requireAdmin, upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }]), (req, res) => {
-  const db = readDb();
+app.post('/api/courses/:id/mocks', requireAdmin, ...withUpload(upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }])), async (req, res) => {
+  const db = await readDb();
   const course = (db.courses || []).find(c => c.id === req.params.id);
   if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
   course.htmlMocks = course.htmlMocks || [];
@@ -514,10 +608,10 @@ app.post('/api/courses/:id/mocks', requireAdmin, upload.fields([{ name: 'pdfFile
   let pdfUrl = '';
   if (req.files) {
     if (req.files.htmlFile && req.files.htmlFile[0]) {
-      htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
+      htmlUrl = req.files.htmlFile[0].url;
     }
     if (req.files.pdfFile && req.files.pdfFile[0]) {
-      pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
+      pdfUrl = req.files.pdfFile[0].url;
     }
   }
 
@@ -533,35 +627,35 @@ app.post('/api/courses/:id/mocks', requireAdmin, upload.fields([{ name: 'pdfFile
     uploadedAt: new Date().toISOString()
   };
   course.htmlMocks.push(newMock);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newMock });
 });
 
-app.delete('/api/courses/:id/mocks/:mockId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/courses/:id/mocks/:mockId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const course = (db.courses || []).find(c => c.id === req.params.id);
   if (!course) return res.status(404).json({ success: false, message: 'Course not found' });
   course.htmlMocks = (course.htmlMocks || []).filter(m => m.id !== req.params.mockId);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 4. Free Test Series
-app.get('/api/free-tests', (req, res) => {
-  const db = readDb();
+app.get('/api/free-tests', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.freeTests || [] });
 });
 
-app.post('/api/free-tests', requireAdmin, upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }]), (req, res) => {
-  const db = readDb();
+app.post('/api/free-tests', requireAdmin, ...withUpload(upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }])), async (req, res) => {
+  const db = await readDb();
   let pdfUrl = req.body.pdfUrl || '';
   let htmlUrl = req.body.htmlUrl || '';
   if (req.files) {
     if (req.files.pdfFile && req.files.pdfFile[0]) {
-      pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
+      pdfUrl = req.files.pdfFile[0].url;
     }
     if (req.files.htmlFile && req.files.htmlFile[0]) {
-      htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
+      htmlUrl = req.files.htmlFile[0].url;
     }
   }
   const questions = parseQuestionsPayload(req.body.questions);
@@ -581,12 +675,12 @@ app.post('/api/free-tests', requireAdmin, upload.fields([{ name: 'pdfFile', maxC
   };
   db.freeTests = db.freeTests || [];
   db.freeTests.unshift(newTest);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newTest });
 });
 
-app.put('/api/free-tests/:id', requireAdmin, upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }]), (req, res) => {
-  const db = readDb();
+app.put('/api/free-tests/:id', requireAdmin, ...withUpload(upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }])), async (req, res) => {
+  const db = await readDb();
   const index = (db.freeTests || []).findIndex(t => t.id === req.params.id);
   if (index === -1) return res.status(404).json({ success: false, message: 'Test not found' });
   const existing = db.freeTests[index];
@@ -594,10 +688,10 @@ app.put('/api/free-tests/:id', requireAdmin, upload.fields([{ name: 'pdfFile', m
   let htmlUrl = existing.htmlUrl || '';
   if (req.files) {
     if (req.files.pdfFile && req.files.pdfFile[0]) {
-      pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
+      pdfUrl = req.files.pdfFile[0].url;
     }
     if (req.files.htmlFile && req.files.htmlFile[0]) {
-      htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
+      htmlUrl = req.files.htmlFile[0].url;
     }
   }
   const questions = req.body.questions !== undefined ? parseQuestionsPayload(req.body.questions) : (existing.questions || []);
@@ -613,20 +707,20 @@ app.put('/api/free-tests/:id', requireAdmin, upload.fields([{ name: 'pdfFile', m
     htmlUrl,
     id: req.params.id
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: db.freeTests[index] });
 });
 
-app.delete('/api/free-tests/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/free-tests/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.freeTests = (db.freeTests || []).filter(t => t.id !== req.params.id);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // ======================== TEST ATTEMPTS & LIVE LEADERBOARD ========================
 // Submit Test Attempt
-app.post('/api/tests/submit-attempt', (req, res) => {
+app.post('/api/tests/submit-attempt', async (req, res) => {
   try {
     const {
       testId,
@@ -645,7 +739,6 @@ app.post('/api/tests/submit-attempt', (req, res) => {
 
     if (!testId) return res.status(400).json({ success: false, message: 'testId is required' });
 
-    const attempts = readAttempts();
     const today = getIstDateStr();
     const cleanPhone = (studentPhone || '').replace(/\D/g, '');
     const cleanName = (studentName || 'Aspirant Candidate').trim();
@@ -668,17 +761,27 @@ app.post('/api/tests/submit-attempt', (req, res) => {
       date: today
     };
 
-    // If student already attempted today, update if higher score, otherwise keep
-    const existingIdx = attempts.findIndex(a => a.testId === testId && a.studentPhone === cleanPhone && a.date === today && cleanPhone.length >= 10);
-    if (existingIdx !== -1) {
-      if (newAttempt.score >= attempts[existingIdx].score) {
-        attempts[existingIdx] = newAttempt;
+    // Read-modify-write with retry: simultaneous submissions must not
+    // erase each other (version-checked store throws on conflict).
+    let attempts = null;
+    for (let attemptNo = 0; attemptNo < 4; attemptNo++) {
+      attempts = await readAttempts();
+      const existingIdx = attempts.findIndex(a => a.testId === testId && a.studentPhone === cleanPhone && a.date === today && cleanPhone.length >= 10);
+      if (existingIdx !== -1) {
+        if (newAttempt.score >= attempts[existingIdx].score) {
+          attempts[existingIdx] = newAttempt;
+        }
+      } else if (!attempts.some(a => a.id === newAttempt.id)) {
+        attempts.unshift(newAttempt);
       }
-    } else {
-      attempts.unshift(newAttempt);
+      try {
+        await writeAttempts(attempts);
+        break;
+      } catch (e) {
+        if (e instanceof StoreConflictError && attemptNo < 3) continue;
+        throw e;
+      }
     }
-
-    writeAttempts(attempts);
 
     // Compute rank among all attempts for this test
     const testAttempts = attempts.filter(a => a.testId === testId);
@@ -705,10 +808,10 @@ app.post('/api/tests/submit-attempt', (req, res) => {
 });
 
 // Get Leaderboard for a Test
-app.get('/api/tests/:testId/leaderboard', (req, res) => {
+app.get('/api/tests/:testId/leaderboard', async (req, res) => {
   try {
     const { testId } = req.params;
-    const attempts = readAttempts();
+    const attempts = await readAttempts();
     const testAttempts = attempts.filter(a => a.testId === testId);
 
     // Sort by score desc, then time spent asc
@@ -746,32 +849,32 @@ app.get('/api/tests/:testId/leaderboard', (req, res) => {
 });
 
 // Admin All Attempts Route
-app.get('/api/admin/test-attempts', requireAdmin, (req, res) => {
-  const attempts = readAttempts();
+app.get('/api/admin/test-attempts', requireAdmin, async (req, res) => {
+  const attempts = await readAttempts();
   res.json({ success: true, data: attempts });
 });
 
 // Admin Reset / Clear Attempts for a Test
-app.delete('/api/admin/test-attempts/:testId', requireAdmin, (req, res) => {
-  let attempts = readAttempts();
+app.delete('/api/admin/test-attempts/:testId', requireAdmin, async (req, res) => {
+  let attempts = await readAttempts();
   attempts = attempts.filter(a => a.testId !== req.params.testId);
-  writeAttempts(attempts);
+  await writeAttempts(attempts);
   res.json({ success: true, message: 'Test attempts reset successfully' });
 });
 
 // ======================== TRAFFIC ANALYTICS API ========================
 // Ping route for frontend navigation tracking
-app.post('/api/traffic/ping', (req, res) => {
+app.post('/api/traffic/ping', async (req, res) => {
   const { section, device } = req.body || {};
   const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const ip = rawIp.split(',')[0].trim();
   activeSessions.set(ip, Date.now());
-  logVisit(section, device, ip);
+  await logVisit(section, device, ip);
   res.json({ success: true });
 });
 
 // Admin Traffic Stats
-app.get('/api/admin/traffic', requireAdmin, (req, res) => {
+app.get('/api/admin/traffic', requireAdmin, async (req, res) => {
   // Prune active sessions older than 15 minutes
   const now = Date.now();
   for (const [ip, ts] of activeSessions.entries()) {
@@ -780,7 +883,7 @@ app.get('/api/admin/traffic', requireAdmin, (req, res) => {
     }
   }
 
-  const traffic = readTraffic();
+  const traffic = await readTraffic();
   const today = getIstDateStr();
   const todayVisits = (traffic.dailyVisits && traffic.dailyVisits[today]) || 0;
 
@@ -799,13 +902,13 @@ app.get('/api/admin/traffic', requireAdmin, (req, res) => {
 });
 
 // 5. Paid Test Series (Airforce, Navy, ICG, Army)
-app.get('/api/paid-test-series', (req, res) => {
-  const db = readDb();
+app.get('/api/paid-test-series', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.paidTestSeries || [] });
 });
 
-app.post('/api/paid-test-series/:category/tests', requireAdmin, upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }]), (req, res) => {
-  const db = readDb();
+app.post('/api/paid-test-series/:category/tests', requireAdmin, ...withUpload(upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }])), async (req, res) => {
+  const db = await readDb();
   const { category } = req.params;
   const series = (db.paidTestSeries || []).find(s => s.name.toLowerCase() === category.toLowerCase() || s.id === category);
   if (!series) return res.status(404).json({ success: false, message: 'Series category not found' });
@@ -815,10 +918,10 @@ app.post('/api/paid-test-series/:category/tests', requireAdmin, upload.fields([{
   let htmlUrl = req.body.htmlUrl || '';
   if (req.files) {
     if (req.files.pdfFile && req.files.pdfFile[0]) {
-      pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
+      pdfUrl = req.files.pdfFile[0].url;
     }
     if (req.files.htmlFile && req.files.htmlFile[0]) {
-      htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
+      htmlUrl = req.files.htmlFile[0].url;
     }
   }
 
@@ -835,12 +938,12 @@ app.post('/api/paid-test-series/:category/tests', requireAdmin, upload.fields([{
     questions: questions
   };
   series.tests.push(newMock);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newMock });
 });
 
-app.put('/api/paid-test-series/:category/tests/:testId', requireAdmin, upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }]), (req, res) => {
-  const db = readDb();
+app.put('/api/paid-test-series/:category/tests/:testId', requireAdmin, ...withUpload(upload.fields([{ name: 'pdfFile', maxCount: 1 }, { name: 'htmlFile', maxCount: 1 }])), async (req, res) => {
+  const db = await readDb();
   const { category, testId } = req.params;
   const series = (db.paidTestSeries || []).find(s => s.name.toLowerCase() === category.toLowerCase() || s.id === category);
   if (!series) return res.status(404).json({ success: false, message: 'Series category not found' });
@@ -852,10 +955,10 @@ app.put('/api/paid-test-series/:category/tests/:testId', requireAdmin, upload.fi
   let htmlUrl = existing.htmlUrl || '';
   if (req.files) {
     if (req.files.pdfFile && req.files.pdfFile[0]) {
-      pdfUrl = '/uploads/pdfs/' + req.files.pdfFile[0].filename;
+      pdfUrl = req.files.pdfFile[0].url;
     }
     if (req.files.htmlFile && req.files.htmlFile[0]) {
-      htmlUrl = '/uploads/quizzes/' + req.files.htmlFile[0].filename;
+      htmlUrl = req.files.htmlFile[0].url;
     }
   }
 
@@ -872,12 +975,12 @@ app.put('/api/paid-test-series/:category/tests/:testId', requireAdmin, upload.fi
     htmlUrl,
     id: testId
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: series.tests[index] });
 });
 
-app.put('/api/paid-test-series/:category', requireAdmin, (req, res) => {
-  const db = readDb();
+app.put('/api/paid-test-series/:category', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const { category } = req.params;
   const series = (db.paidTestSeries || []).find(s => s.name.toLowerCase() === category.toLowerCase() || s.id === category);
   if (!series) return res.status(404).json({ success: false, message: 'Series category not found' });
@@ -885,28 +988,28 @@ app.put('/api/paid-test-series/:category', requireAdmin, (req, res) => {
   if (req.body.price !== undefined) series.price = Number(req.body.price);
   if (req.body.originalPrice !== undefined) series.originalPrice = Number(req.body.originalPrice);
   if (req.body.description !== undefined) series.description = req.body.description;
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: series });
 });
 
-app.delete('/api/paid-test-series/:category/tests/:testId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/paid-test-series/:category/tests/:testId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const { category, testId } = req.params;
   const series = (db.paidTestSeries || []).find(s => s.name.toLowerCase() === category.toLowerCase() || s.id === category);
   if (!series) return res.status(404).json({ success: false, message: 'Series not found' });
   series.tests = (series.tests || []).filter(t => t.id !== testId);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 6. E-Books
-app.get('/api/ebooks', (req, res) => {
-  const db = readDb();
+app.get('/api/ebooks', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.ebooks || [] });
 });
 
-app.post('/api/ebooks', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/ebooks', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const newEbook = {
     id: 'ebook_' + Date.now(),
     title: req.body.title || 'New Defence E-Book',
@@ -922,12 +1025,12 @@ app.post('/api/ebooks', requireAdmin, (req, res) => {
   };
   db.ebooks = db.ebooks || [];
   db.ebooks.push(newEbook);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newEbook });
 });
 
-app.put('/api/ebooks/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.put('/api/ebooks/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const index = (db.ebooks || []).findIndex(e => e.id === req.params.id);
   if (index === -1) return res.status(404).json({ success: false, message: 'E-Book not found' });
   db.ebooks[index] = {
@@ -935,25 +1038,25 @@ app.put('/api/ebooks/:id', requireAdmin, (req, res) => {
     ...req.body,
     id: req.params.id
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: db.ebooks[index] });
 });
 
-app.delete('/api/ebooks/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/ebooks/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.ebooks = (db.ebooks || []).filter(e => e.id !== req.params.id);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 7. PYQ PDFs
-app.get('/api/pyqs', (req, res) => {
-  const db = readDb();
+app.get('/api/pyqs', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.pyqs || [] });
 });
 
-app.post('/api/pyqs', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/pyqs', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const newPyq = {
     id: 'pyq_' + Date.now(),
     exam: req.body.exam || 'Airforce',
@@ -965,12 +1068,12 @@ app.post('/api/pyqs', requireAdmin, (req, res) => {
   };
   db.pyqs = db.pyqs || [];
   db.pyqs.push(newPyq);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newPyq });
 });
 
-app.put('/api/pyqs/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.put('/api/pyqs/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const index = (db.pyqs || []).findIndex(p => p.id === req.params.id);
   if (index === -1) return res.status(404).json({ success: false, message: 'PYQ not found' });
   db.pyqs[index] = {
@@ -978,25 +1081,25 @@ app.put('/api/pyqs/:id', requireAdmin, (req, res) => {
     ...req.body,
     id: req.params.id
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: db.pyqs[index] });
 });
 
-app.delete('/api/pyqs/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/pyqs/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.pyqs = (db.pyqs || []).filter(p => p.id !== req.params.id);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 8. Syllabus
-app.get('/api/syllabus', (req, res) => {
-  const db = readDb();
+app.get('/api/syllabus', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.syllabus || [] });
 });
 
-app.post('/api/syllabus', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/syllabus', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const newSyl = {
     id: 'syl_' + Date.now(),
     exam: req.body.exam || 'Airforce',
@@ -1007,12 +1110,12 @@ app.post('/api/syllabus', requireAdmin, (req, res) => {
   };
   db.syllabus = db.syllabus || [];
   db.syllabus.push(newSyl);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newSyl });
 });
 
-app.put('/api/syllabus/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.put('/api/syllabus/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const index = (db.syllabus || []).findIndex(s => s.id === req.params.id);
   if (index === -1) return res.status(404).json({ success: false, message: 'Syllabus not found' });
   db.syllabus[index] = {
@@ -1020,20 +1123,20 @@ app.put('/api/syllabus/:id', requireAdmin, (req, res) => {
     ...req.body,
     id: req.params.id
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: db.syllabus[index] });
 });
 
-app.delete('/api/syllabus/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/syllabus/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.syllabus = (db.syllabus || []).filter(s => s.id !== req.params.id);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 9. Phase-II (GD & SRT) - Priority Section
-app.get('/api/phase2', (req, res) => {
-  const db = readDb();
+app.get('/api/phase2', async (req, res) => {
+  const db = await readDb();
   res.json({
     success: true,
     batches: db.phase2 || [],
@@ -1042,8 +1145,8 @@ app.get('/api/phase2', (req, res) => {
 });
 
 // Direct GET route for Phase-II GD YouTube classes
-app.get('/api/phase2/gd-classes', (req, res) => {
-  const db = readDb();
+app.get('/api/phase2/gd-classes', async (req, res) => {
+  const db = await readDb();
   const gdBatch = (db.phase2 || []).find(b => b.id === 'phase2_gd_yt');
   res.json({
     success: true,
@@ -1053,8 +1156,8 @@ app.get('/api/phase2/gd-classes', (req, res) => {
 });
 
 // GD YouTube Classes & PDFs Manager Route
-app.post('/api/phase2/gd-classes', requireAdmin, upload.single('pdfFile'), (req, res) => {
-  const db = readDb();
+app.post('/api/phase2/gd-classes', requireAdmin, ...withUpload(upload.single('pdfFile')), async (req, res) => {
+  const db = await readDb();
   let gdBatch = (db.phase2 || []).find(b => b.id === 'phase2_gd_yt');
   if (!gdBatch) {
     gdBatch = {
@@ -1087,7 +1190,7 @@ app.post('/api/phase2/gd-classes', requireAdmin, upload.single('pdfFile'), (req,
   let finalPdfSize = '3.5 MB';
 
   if (req.file) {
-    finalPdfUrl = '/uploads/pdfs/' + req.file.filename;
+    finalPdfUrl = req.file.url;
     finalPdfSize = (req.file.size / (1024 * 1024)).toFixed(1) + ' MB';
     if (!pdfTitle) finalPdfTitle = req.file.originalname;
   }
@@ -1163,12 +1266,12 @@ app.post('/api/phase2/gd-classes', requireAdmin, upload.single('pdfFile'), (req,
     });
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newClass });
 });
 
-app.delete('/api/phase2/gd-classes/:classId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/phase2/gd-classes/:classId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const gdBatch = (db.phase2 || []).find(b => b.id === 'phase2_gd_yt');
   const masterBatch = (db.phase2 || []).find(b => b.id === 'phase2_1');
   if (gdBatch) {
@@ -1180,12 +1283,12 @@ app.delete('/api/phase2/gd-classes/:classId', requireAdmin, (req, res) => {
     masterBatch.youtubeVideos = (masterBatch.youtubeVideos || []).filter(v => !v.id.includes(req.params.classId));
     masterBatch.classPdfs = (masterBatch.classPdfs || []).filter(p => !p.id.includes(req.params.classId));
   }
-  writeDb(db);
+  await writeDb(db);
   return res.json({ success: true, message: 'Class deleted successfully' });
 });
 
-app.post('/api/phase2/srt-scenarios', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/phase2/srt-scenarios', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const newScenario = {
     id: 'srt_' + Date.now(),
     situation: req.body.situation || '',
@@ -1196,12 +1299,12 @@ app.post('/api/phase2/srt-scenarios', requireAdmin, (req, res) => {
   };
   db.srtScenarios = db.srtScenarios || [];
   db.srtScenarios.push(newScenario);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newScenario });
 });
 
-app.post('/api/phase2/:batchId/topics', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/phase2/:batchId/topics', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const batch = (db.phase2 || []).find(b => b.id === req.params.batchId);
   if (!batch) return res.status(404).json({ success: false, message: 'Batch not found' });
 
@@ -1216,13 +1319,13 @@ app.post('/api/phase2/:batchId/topics', requireAdmin, (req, res) => {
     conclusion: req.body.conclusion || ''
   };
   batch.gdTopics.push(newTopic);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newTopic });
 });
 
 // Folder 1: YouTube Video Classes for Phase-2 Batches (GD + SRT)
-app.post('/api/phase2/:batchId/videos', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/phase2/:batchId/videos', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const batch = (db.phase2 || []).find(b => b.id === req.params.batchId);
   if (!batch) return res.status(404).json({ success: false, message: 'Batch not found' });
 
@@ -1290,12 +1393,12 @@ app.post('/api/phase2/:batchId/videos', requireAdmin, (req, res) => {
     });
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, message: 'YouTube video class added permanently to folder', data: newVideo });
 });
 
-app.delete('/api/phase2/:batchId/videos/:videoId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/phase2/:batchId/videos/:videoId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const batch = (db.phase2 || []).find(b => b.id === req.params.batchId);
   if (!batch) return res.status(404).json({ success: false, message: 'Batch not found' });
 
@@ -1320,13 +1423,13 @@ app.delete('/api/phase2/:batchId/videos/:videoId', requireAdmin, (req, res) => {
     }
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, message: 'Video removed from folder successfully' });
 });
 
 // Folder 2: PDF Study Materials & Notes for Phase-2 Batches (GD + SRT)
-app.post('/api/phase2/:batchId/pdfs', requireAdmin, upload.single('pdfFile'), (req, res) => {
-  const db = readDb();
+app.post('/api/phase2/:batchId/pdfs', requireAdmin, ...withUpload(upload.single('pdfFile')), async (req, res) => {
+  const db = await readDb();
   const batch = (db.phase2 || []).find(b => b.id === req.params.batchId);
   if (!batch) return res.status(404).json({ success: false, message: 'Batch not found' });
 
@@ -1337,7 +1440,7 @@ app.post('/api/phase2/:batchId/pdfs', requireAdmin, upload.single('pdfFile'), (r
   let finalSize = '4.2 MB';
 
   if (req.file) {
-    finalUrl = '/uploads/pdfs/' + req.file.filename;
+    finalUrl = req.file.url;
     finalSize = (req.file.size / (1024 * 1024)).toFixed(1) + ' MB';
     if (!title) finalTitle = req.file.originalname;
   }
@@ -1361,12 +1464,12 @@ app.post('/api/phase2/:batchId/pdfs', requireAdmin, upload.single('pdfFile'), (r
     gdBatch.classPdfs.unshift(newPdf);
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, message: 'PDF study material uploaded permanently to folder', data: newPdf });
 });
 
-app.delete('/api/phase2/:batchId/pdfs/:pdfId', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/phase2/:batchId/pdfs/:pdfId', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const batch = (db.phase2 || []).find(b => b.id === req.params.batchId);
   if (!batch) return res.status(404).json({ success: false, message: 'Batch not found' });
 
@@ -1392,19 +1495,19 @@ app.delete('/api/phase2/:batchId/pdfs/:pdfId', requireAdmin, (req, res) => {
     masterBatch.classPdfs = (masterBatch.classPdfs || []).filter(p => p.id !== targetId && !p.id.includes(targetId));
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, message: 'PDF removed from folder successfully' });
 });
 
 // 10. Current Affairs
-app.get('/api/current-affairs', (req, res) => {
-  const db = readDb();
+app.get('/api/current-affairs', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.currentAffairs || { weekly: [], monthly: [] } });
 });
 
-app.post('/api/current-affairs', requireAdmin, (req, res) => {
+app.post('/api/current-affairs', requireAdmin, async (req, res) => {
   const { type, title, date, summary, highlights, pdfUrl, pages, size, month, week, questionsCount, durationMins, isFreeDemo, badge } = req.body;
-  const db = readDb();
+  const db = await readDb();
   db.currentAffairs = db.currentAffairs || { weekly: [], monthly: [] };
 
   if (type === 'monthly') {
@@ -1420,7 +1523,7 @@ app.post('/api/current-affairs', requireAdmin, (req, res) => {
       pdfUrl: pdfUrl || '/uploads/pdfs/ca_monthly_nov_2026.pdf'
     };
     db.currentAffairs.monthly.unshift(item);
-    writeDb(db);
+    await writeDb(db);
     return res.json({ success: true, data: item });
   } else {
     const item = {
@@ -1438,14 +1541,14 @@ app.post('/api/current-affairs', requireAdmin, (req, res) => {
       pdfUrl: pdfUrl || '/uploads/pdfs/ca_weekly_nov_w1.pdf'
     };
     db.currentAffairs.weekly.unshift(item);
-    writeDb(db);
+    await writeDb(db);
     return res.json({ success: true, data: item });
   }
 });
 
-app.put('/api/current-affairs/:type/:id', requireAdmin, (req, res) => {
+app.put('/api/current-affairs/:type/:id', requireAdmin, async (req, res) => {
   const { type, id } = req.params;
-  const db = readDb();
+  const db = await readDb();
   db.currentAffairs = db.currentAffairs || { weekly: [], monthly: [] };
   const list = type === 'monthly' ? db.currentAffairs.monthly : db.currentAffairs.weekly;
   if (!list) return res.status(400).json({ success: false, message: 'Invalid current affairs type' });
@@ -1456,34 +1559,34 @@ app.put('/api/current-affairs/:type/:id', requireAdmin, (req, res) => {
     ...req.body,
     id
   };
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: list[index] });
 });
 
-app.delete('/api/current-affairs/:type/:id', requireAdmin, (req, res) => {
+app.delete('/api/current-affairs/:type/:id', requireAdmin, async (req, res) => {
   const { type, id } = req.params;
-  const db = readDb();
+  const db = await readDb();
   db.currentAffairs = db.currentAffairs || { weekly: [], monthly: [] };
   if (type === 'monthly') {
     db.currentAffairs.monthly = (db.currentAffairs.monthly || []).filter(item => item.id !== id);
   } else {
     db.currentAffairs.weekly = (db.currentAffairs.weekly || []).filter(item => item.id !== id);
   }
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 11. OUR Selections (Slideshow)
-app.get('/api/selections', (req, res) => {
-  const db = readDb();
+app.get('/api/selections', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.selections || [] });
 });
 
-app.post('/api/selections', requireAdmin, upload.single('candidatePhoto'), (req, res) => {
-  const db = readDb();
+app.post('/api/selections', requireAdmin, ...withUpload(upload.single('candidatePhoto')), async (req, res) => {
+  const db = await readDb();
   let imagePath = '/uploads/selections/1780648688032.png';
   if (req.file) {
-    imagePath = '/uploads/selections/' + req.file.filename;
+    imagePath = req.file.url;
   } else if (req.body.image) {
     imagePath = req.body.image;
   }
@@ -1500,29 +1603,29 @@ app.post('/api/selections', requireAdmin, upload.single('candidatePhoto'), (req,
   };
   db.selections = db.selections || [];
   db.selections.unshift(newSelection);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, data: newSelection });
 });
 
-app.delete('/api/selections/:id', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/selections/:id', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.selections = (db.selections || []).filter(s => s.id !== req.params.id);
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
-app.delete('/api/selections-all/clear', requireAdmin, (req, res) => {
-  const db = readDb();
+app.delete('/api/selections-all/clear', requireAdmin, async (req, res) => {
+  const db = await readDb();
   db.selections = [];
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true });
 });
 
 // 12. Users Management & Onboarding Auth
-app.post('/api/users/auth', (req, res) => {
+app.post('/api/users/auth', async (req, res) => {
   const { name, phone, email, targetExam } = req.body;
   const cleanName = (name || '').trim();
-  const db = readDb();
+  const db = await readDb();
   db.users = db.users || [];
 
   // Check if admin login: name matches skcadmin2026 (case-insensitive)
@@ -1587,7 +1690,7 @@ app.post('/api/users/auth', (req, res) => {
       pendingBatches: []
     };
     db.users.push(user);
-    writeDb(db);
+    await writeDb(db);
   } else {
     // Ensure role is student (never admin)
     user.role = 'student';
@@ -1603,20 +1706,20 @@ app.post('/api/users/auth', (req, res) => {
       }
       user.targetExam = 'phase2';
     }
-    writeDb(db);
+    await writeDb(db);
   }
 
   res.json({ success: true, isAdmin: false, user });
 });
 
-app.get('/api/users', (req, res) => {
-  const db = readDb();
+app.get('/api/users', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.users || [] });
 });
 
-app.post('/api/users/:id/grant', requireAdmin, (req, res) => {
+app.post('/api/users/:id/grant', requireAdmin, async (req, res) => {
   const { type, itemId } = req.body; // type: course | test | ebook
-  const db = readDb();
+  const db = await readDb();
   const user = (db.users || []).find(u => u.id === req.params.id);
   if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
@@ -1637,13 +1740,13 @@ app.post('/api/users/:id/grant', requireAdmin, (req, res) => {
     user.purchasedEbooks = user.purchasedEbooks || [];
     if (!user.purchasedEbooks.includes(itemId)) user.purchasedEbooks.push(itemId);
   }
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, user });
 });
 
-app.post('/api/users/:id/revoke', requireAdmin, (req, res) => {
+app.post('/api/users/:id/revoke', requireAdmin, async (req, res) => {
   const { type, itemId } = req.body;
-  const db = readDb();
+  const db = await readDb();
   const user = (db.users || []).find(u => u.id === req.params.id);
   if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
@@ -1654,19 +1757,19 @@ app.post('/api/users/:id/revoke', requireAdmin, (req, res) => {
   } else if (type === 'ebook') {
     user.purchasedEbooks = (user.purchasedEbooks || []).filter(id => id !== itemId);
   }
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, user });
 });
 
 // 13. Orders & Payment Dashboard
-app.get('/api/orders', (req, res) => {
-  const db = readDb();
+app.get('/api/orders', async (req, res) => {
+  const db = await readDb();
   res.json({ success: true, data: db.orders || [] });
 });
 
 // Approve Batch Enrollment Request (Admin only)
-app.post('/api/orders/:id/approve', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/orders/:id/approve', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const order = (db.orders || []).find(o => o.id === req.params.id);
   if (!order) return res.status(404).json({ success: false, message: 'Order / Request not found' });
 
@@ -1701,13 +1804,13 @@ app.post('/api/orders/:id/approve', requireAdmin, (req, res) => {
     }
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, message: 'Batch permission granted successfully!', order, user });
 });
 
 // Reject Batch Enrollment Request (Admin only)
-app.post('/api/orders/:id/reject', requireAdmin, (req, res) => {
-  const db = readDb();
+app.post('/api/orders/:id/reject', requireAdmin, async (req, res) => {
+  const db = await readDb();
   const order = (db.orders || []).find(o => o.id === req.params.id);
   if (!order) return res.status(404).json({ success: false, message: 'Order / Request not found' });
 
@@ -1724,14 +1827,14 @@ app.post('/api/orders/:id/reject', requireAdmin, (req, res) => {
     user.pendingBatches = user.pendingBatches.filter(p => (typeof p === 'string' ? p !== order.itemId : p.itemId !== order.itemId));
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({ success: true, message: 'Join request rejected.', order });
 });
 
 // 14. Checkout & Join Request Submission
-app.post('/api/checkout', (req, res) => {
+app.post('/api/checkout', async (req, res) => {
   const { userId, itemId, itemTitle, itemType, amount, gateway, paymentRef, studentName, studentPhone, studentEmail } = req.body;
-  const db = readDb();
+  const db = await readDb();
   let user = (db.users || []).find(u => u.id === userId);
   if (!user && studentPhone) {
     user = (db.users || []).find(u => u.phone === studentPhone);
@@ -1786,7 +1889,7 @@ app.post('/api/checkout', (req, res) => {
     }
   }
 
-  writeDb(db);
+  await writeDb(db);
   res.json({
     success: true,
     requiresApproval: isCourse,
@@ -1835,13 +1938,39 @@ app.get('/api/pdf/download', async (req, res) => {
     const { file, studentName, studentPhone, studentId } = req.query;
     if (!file) return res.status(400).send('File parameter missing');
 
-    const filePath = resolvePdfFilePath(file);
-    if (!filePath || !fs.existsSync(filePath)) {
-      return res.status(404).send('PDF file not found');
+    // Source can be: a Blob URL (new uploads), a legacy /uploads/... path
+    // (repo files, served as static on Vercel / from disk locally), or a
+    // bare filename (legacy behaviour).
+    let existingPdfBytes = null;
+    let cleanFilename = '';
+    const fileStr = String(file);
+    if (/^https:\/\//.test(fileStr)) {
+      const url = new URL(fileStr);
+      if (!/\.public\.blob\.vercel-storage\.com$/.test(url.hostname)) {
+        return res.status(400).send('Invalid PDF source');
+      }
+      const resp = await fetch(url);
+      if (!resp.ok) return res.status(404).send('PDF file not found');
+      existingPdfBytes = Buffer.from(await resp.arrayBuffer());
+      cleanFilename = path.basename(url.pathname).replace(/["\r\n]/g, '');
+    } else {
+      const filePath = resolvePdfFilePath(fileStr);
+      if (filePath && fs.existsSync(filePath)) {
+        existingPdfBytes = fs.readFileSync(filePath);
+        cleanFilename = path.basename(filePath).replace(/["\r\n]/g, '');
+      } else if (fileStr.startsWith('/uploads/') && !fileStr.includes('..')) {
+        // On Vercel the function bundle does not carry public/uploads;
+        // fetch the static file from our own deployment instead.
+        const host = req.headers['x-forwarded-host'] || req.headers.host;
+        const proto = req.headers['x-forwarded-proto'] || 'https';
+        const resp = await fetch(`${proto}://${host}${fileStr}`);
+        if (!resp.ok) return res.status(404).send('PDF file not found');
+        existingPdfBytes = Buffer.from(await resp.arrayBuffer());
+        cleanFilename = path.basename(fileStr).replace(/["\r\n]/g, '');
+      } else {
+        return res.status(404).send('PDF file not found');
+      }
     }
-
-    const cleanFilename = path.basename(filePath).replace(/["\r\n]/g, '');
-    const existingPdfBytes = fs.readFileSync(filePath);
 
     let outputBytes = existingPdfBytes;
     try {
@@ -1922,9 +2051,9 @@ app.get('/api/pdf/download', async (req, res) => {
 });
 
 // 15B. Admin Database Backup & Restore (Prevents Loss on Redeploy)
-app.get('/api/admin/export-db', requireAdmin, (req, res) => {
+app.get('/api/admin/export-db', requireAdmin, async (req, res) => {
   try {
-    const db = readDb();
+    const db = await readDb();
     const payload = JSON.stringify(db, null, 2);
     const dateTag = getIstDateStr();
     res.setHeader('Content-Type', 'application/json');
@@ -1935,13 +2064,13 @@ app.get('/api/admin/export-db', requireAdmin, (req, res) => {
   }
 });
 
-app.post('/api/admin/import-db', requireAdmin, (req, res) => {
+app.post('/api/admin/import-db', requireAdmin, async (req, res) => {
   try {
     const incoming = req.body && req.body.data ? req.body.data : req.body;
     if (!incoming || typeof incoming !== 'object' || !incoming.academy) {
       return res.status(400).json({ success: false, message: 'Invalid backup JSON file' });
     }
-    writeDb(incoming);
+    await store.replaceDb(incoming);
     res.json({ success: true, message: 'Database restored successfully!' });
   } catch (e) {
     res.status(500).json({ success: false, message: 'Failed to import database backup' });
@@ -1949,10 +2078,9 @@ app.post('/api/admin/import-db', requireAdmin, (req, res) => {
 });
 
 // 16. Multer File Uploads (Images & PDFs)
-app.post('/api/upload', requireAdmin, upload.single('file'), (req, res) => {
+app.post('/api/upload', requireAdmin, ...withUpload(upload.single('file')), async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, message: 'No file uploaded' });
-  const isPdf = req.file.mimetype === 'application/pdf';
-  const relativeUrl = isPdf ? `/uploads/pdfs/${req.file.filename}` : `/uploads/selections/${req.file.filename}`;
+  const relativeUrl = req.file.url;
   res.json({
     success: true,
     url: relativeUrl,
@@ -1962,12 +2090,90 @@ app.post('/api/upload', requireAdmin, upload.single('file'), (req, res) => {
   });
 });
 
+
+// 16B. Direct browser -> Vercel Blob upload token (large PDFs bypass the
+// 4.5MB function body limit). Admin pin required via header, same as
+// every other admin route.
+app.post('/api/upload/client-token', async (req, res) => {
+  if (!BLOB_TOKEN) {
+    return res.status(503).json({ success: false, message: 'File storage is not configured yet (BLOB_READ_WRITE_TOKEN missing).' });
+  }
+  try {
+    const { handleUpload } = await import('@vercel/blob/client');
+    const result = await handleUpload({
+      token: BLOB_TOKEN,
+      request: req,
+      body: req.body,
+      onBeforeGenerateToken: async (pathname) => {
+        if (!isAdminRequest(req)) throw new Error('Access Denied: admin only');
+        if (!pathname.startsWith('uploads/')) throw new Error('Invalid upload path');
+        return {
+          allowedContentTypes: [
+            'application/pdf', 'text/html', 'image/png', 'image/jpeg',
+            'image/webp', 'image/gif', 'application/octet-stream',
+          ],
+          maximumSizeInBytes: 200 * 1024 * 1024,
+          addRandomSuffix: true,
+        };
+      },
+      onUploadCompleted: async () => {
+        // URL is returned to the browser, which sends it to the save
+        // route; nothing to record here.
+      },
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('Client upload token failed:', err.message);
+    res.status(400).json({ success: false, message: err.message || 'Upload token failed' });
+  }
+});
+
+// 16C. Admin health/counts for cutover verification (no student details).
+app.get('/api/admin/health', requireAdmin, async (req, res) => {
+  const db = await readDb();
+  const counts = {};
+  for (const [key, value] of Object.entries(db)) {
+    counts[key] = Array.isArray(value) ? value.length : typeof value;
+  }
+  res.json({
+    success: true,
+    data: {
+      storageMode: store.mode,
+      blobConfigured: !!BLOB_TOKEN,
+      onVercel: IS_VERCEL,
+      counts,
+      ordersByStatus: (db.orders || []).reduce((acc, o) => {
+        acc[o.status || 'UNKNOWN'] = (acc[o.status || 'UNKNOWN'] || 0) + 1;
+        return acc;
+      }, {}),
+    },
+  });
+});
+
+// Central error handler: a failed permanent save must surface as an API
+// error (never a false "saved"). Express 5 forwards async rejections here.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err instanceof StoreConflictError || err.statusCode === 409) {
+    return res.status(409).json({
+      success: false,
+      message: 'Ek aur save usi time par ho gaya. Kuch delete nahi hua hai — page refresh karke dobara try karo.',
+    });
+  }
+  console.error('API error:', err.message);
+  if (res.headersSent) return;
+  res.status(err.statusCode || 500).json({
+    success: false,
+    message: 'Save nahi ho paya. Kuch delete nahi hua hai — dobara try karo.',
+  });
+});
+
 // Catch-all: clean page URLs get the SPA shell; unknown API routes and
 // missing static files get a real 404 instead of HTML.
 const SPA_PAGE_PATHS = new Set([
   '/', '/home', '/current-affairs', '/paid-courses', '/free-test-series',
   '/our-selections', '/paid-test-series', '/ebooks', '/pyq-pdfs', '/syllabus',
-  '/social-links', '/phase2', '/my-courses', '/admin-panel',
+  '/social-links', '/phase2', '/my-courses', '/admin-panel', '/login',
   '/course-classroom', '/phase2-classroom', '/quiz-portal',
   '/test-viewport', '/srt-viewport'
 ]);
@@ -1986,21 +2192,16 @@ app.use((req, res) => {
   return res.status(404).send('Not found');
 });
 
-// Auto-initialize YouTube thumbnails on server start
-try {
-  const initDb = readDb();
-  if (ensureVideoThumbnails(initDb)) {
-    writeDb(initDb);
-    console.log('✓ Initialized and verified all YouTube video thumbnails in database.');
-  }
-} catch (e) {
-  console.error('Error verifying video thumbnails:', e);
+// Local / Render: run as a normal server. Vercel: api/index.js imports
+// this app as a serverless function (no listen).
+if (!IS_VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`\n======================================================`);
+    console.log(`🚀 SKC DEFENCE ACADEMY SERVER RUNNING ON PORT ${PORT}`);
+    console.log(`🌐 Local Access:   http://localhost:${PORT}`);
+    console.log(`💾 Storage mode:   ${store.mode}${BLOB_TOKEN ? ' + Vercel Blob uploads' : ' + local uploads'}`);
+    console.log(`======================================================\n`);
+  });
 }
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n======================================================`);
-  console.log(`🚀 SKC DEFENCE ACADEMY SERVER RUNNING ON PORT ${PORT}`);
-  console.log(`🌐 Local Access:   http://localhost:${PORT}`);
-  console.log(`🛡️  Admin Contact: Skcdefenceacademy@gmail.com`);
-  console.log(`======================================================\n`);
-});
+export default app;

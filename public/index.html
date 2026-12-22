@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261222_3">
+  <link rel="stylesheet" href="/css/style.css?v=20261222_4">
 </head>
 <body>
 
@@ -484,6 +484,66 @@
       </div>
     </div>
 
+    <!-- ======================== LOGIN PAGE (Selection Clear style) ======================== -->
+    <div id="view-login" class="view-section">
+      <div class="login-page">
+        <div class="login-card">
+          <div class="login-card-head">
+            <img src="/uploads/logo.png" alt="SKC Defence Academy Logo" class="login-logo" width="512" height="512" decoding="async" onerror="this.onerror=null;this.style.visibility='hidden'">
+            <h2>SKC Defence Academy</h2>
+            <p>Student Login &amp; Portal Entry</p>
+          </div>
+          <div id="login-already" class="login-already" hidden></div>
+          <div id="login-forms">
+            <div class="login-tabs" role="tablist" aria-label="Login mode">
+              <button type="button" id="login-tab-signin" class="login-tab active" role="tab" aria-selected="true" onclick="App.switchLoginTab('signin')">Sign In</button>
+              <button type="button" id="login-tab-create" class="login-tab" role="tab" aria-selected="false" onclick="App.switchLoginTab('create')">Create Account</button>
+            </div>
+            <form id="login-form-signin" class="login-form" novalidate onsubmit="App.handleUserAuthSubmit(event,'signin')">
+              <div class="login-field">
+                <label for="auth-signin-name">Full Name / छात्र का पूरा नाम</label>
+                <input type="text" id="auth-signin-name" placeholder="Enter your full name" autocomplete="name">
+                <span class="login-hint">Wahi naam likho jo admission / batch me diya tha.</span>
+              </div>
+              <div class="login-field">
+                <label for="auth-signin-phone">Mobile Number / मोबाइल नंबर</label>
+                <input type="tel" id="auth-signin-phone" placeholder="10-digit mobile number" autocomplete="tel" inputmode="tel" maxlength="13">
+                <span class="login-hint">Format: 98765 43210 (10 digit)</span>
+              </div>
+              <div id="login-error-signin" class="login-error" role="alert" hidden></div>
+              <button type="submit" class="login-submit" id="login-submit-signin">Sign In</button>
+              <p class="login-switch">Naye student ho? <button type="button" onclick="App.switchLoginTab('create')">Create Account</button></p>
+            </form>
+            <form id="login-form-create" class="login-form" novalidate hidden onsubmit="App.handleUserAuthSubmit(event,'create')">
+              <div class="login-field">
+                <label for="auth-name-input">Full Name / छात्र का पूरा नाम</label>
+                <input type="text" id="auth-name-input" placeholder="Enter your full name" autocomplete="name">
+              </div>
+              <div class="login-field">
+                <label for="auth-phone-input">Mobile Number / मोबाइल नंबर</label>
+                <input type="tel" id="auth-phone-input" placeholder="10-digit mobile number" autocomplete="tel" inputmode="tel" maxlength="13">
+                <span class="login-hint">Isi number se aage login hoga, sahi number dalo.</span>
+              </div>
+              <div class="login-field">
+                <label for="auth-exam-select">Target Defence Exam / तैयारी का लक्ष्य</label>
+                <select id="auth-exam-select">
+                  <option value="airforce" selected>Indian Airforce (Agniveer Vayu X/Y)</option>
+                  <option value="phase2">Airforce Phase-II (GD &amp; SRT Special)</option>
+                  <option value="navy">Indian Navy (SSR / MR)</option>
+                  <option value="army">Indian Army (Agniveer GD / Tech)</option>
+                  <option value="icg">Indian Coast Guard (ICG Navik)</option>
+                </select>
+              </div>
+              <div id="login-error-create" class="login-error" role="alert" hidden></div>
+              <button type="submit" class="login-submit" id="login-submit-create">Create Account</button>
+              <p class="login-switch">Pehle se account hai? <button type="button" onclick="App.switchLoginTab('signin')">Sign In</button></p>
+            </form>
+          </div>
+          <p class="login-note">Login naam + mobile number se hota hai. Apna wahi number use karo jo batch me diya tha, paid batch apne aap khul jayega.</p>
+        </div>
+      </div>
+    </div>
+
     <!-- ======================== ADMIN PANEL VIEW ======================== -->
     <div id="view-admin-panel" class="view-section">
       <div class="view-header">
@@ -655,53 +715,9 @@
     </div>
   </div>
 
-  <!-- Student Onboarding & Login Modal -->
-  <div id="login-modal" class="modal-backdrop">
-    <div class="modal-card" style="max-width:440px;">
-      <div class="modal-header">
-        <div style="display:flex; align-items:center; gap:0.5rem;">
-          <span class="modal-head-icon modal-head-icon-light"><svg class="skc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5"/><path d="M22 9v5"/></svg></span>
-          <div>
-            <h3 class="login-modal-title">SKC Defence Academy</h3>
-            <p class="login-modal-sub">Student Registration &amp; Portal Entry</p>
-          </div>
-        </div>
-        <button class="modal-close-btn" onclick="App.closeModal('login-modal')">×</button>
-      </div>
-      <div class="modal-body">
-        <form onsubmit="App.handleUserAuthSubmit(event)">
-          <div class="form-group" style="margin-bottom:0.9rem;">
-            <label class="form-label" style="font-weight:700;">Full Name / छात्र का पूरा नाम *</label>
-            <input type="text" id="auth-name-input" class="form-control" placeholder="Enter your full name" required autocomplete="name">
-          </div>
-
-          <div class="form-group" style="margin-bottom:0.9rem;">
-            <label class="form-label" style="font-weight:700;">Mobile Number / मोबाइल नंबर *</label>
-            <input type="tel" id="auth-phone-input" class="form-control" placeholder="10-digit mobile number" autocomplete="tel">
-          </div>
-
-          <div class="form-group" style="margin-bottom:1.25rem;">
-            <label class="form-label" style="font-weight:700;">Target Defence Exam / तैयारी का लक्ष्य *</label>
-            <select id="auth-exam-select" class="form-control" style="font-weight:600; padding:0.6rem;" required>
-              <option value="airforce" selected>✈️ Indian Airforce (Agniveer Vayu X/Y)</option>
-              <option value="phase2">🎯 Airforce Phase-II (GD & SRT Special)</option>
-              <option value="navy">⚓ Indian Navy (SSR / MR)</option>
-              <option value="army">🎖️ Indian Army (Agniveer GD / Tech)</option>
-              <option value="icg">🛡️ Indian Coast Guard (ICG Navik)</option>
-            </select>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-login-submit">
-            Continue & Explore Portal
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-
   <!-- Scripts with Cache Buster for Instant Live Updates -->
-  <script src="/js/test-engine.js?v=20261222_3"></script>
-  <script src="/js/srt-engine.js?v=20261222_3"></script>
-  <script src="/js/app.js?v=20261222_3"></script>
+  <script src="/js/test-engine.js?v=20261222_4"></script>
+  <script src="/js/srt-engine.js?v=20261222_4"></script>
+  <script src="/js/app.js?v=20261222_4"></script>
 </body>
 </html>

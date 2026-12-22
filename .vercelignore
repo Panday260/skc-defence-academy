@@ -1,0 +1,13 @@
+# Legacy uploads (~370MB in repo) exceed Hobby deployment limits.
+# They are served via the /uploads/* rewrites in vercel.json (Render
+# origin) until scripts/migrate-uploads-to-blob.js moves them to Blob.
+# Top-level images (logo/banner/poster/QR, ~1MB) stay in the deployment.
+public/uploads/pdfs/
+public/uploads/selections/
+public/uploads/quizzes/
+public/uploads/courses/
+public/uploads/html_mocks/
+public/uploads/srt_mocks/
+public/uploads/srt_pdfs/
+node_modules/
+test/
