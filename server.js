@@ -1962,9 +1962,28 @@ app.post('/api/upload', requireAdmin, upload.single('file'), (req, res) => {
   });
 });
 
-// Catch-all for SPA client routing
+// Catch-all: clean page URLs get the SPA shell; unknown API routes and
+// missing static files get a real 404 instead of HTML.
+const SPA_PAGE_PATHS = new Set([
+  '/', '/home', '/current-affairs', '/paid-courses', '/free-test-series',
+  '/our-selections', '/paid-test-series', '/ebooks', '/pyq-pdfs', '/syllabus',
+  '/social-links', '/phase2', '/my-courses', '/admin-panel',
+  '/course-classroom', '/phase2-classroom', '/quiz-portal',
+  '/test-viewport', '/srt-viewport'
+]);
 app.use((req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ success: false, message: 'API route not found' });
+  }
+  const cleanPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+  if ((req.method === 'GET' || req.method === 'HEAD') && SPA_PAGE_PATHS.has(cleanPath)) {
+    return res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  }
+  if ((req.method === 'GET' || req.method === 'HEAD') && !path.extname(req.path)) {
+    // Unknown clean URL: serve the shell, the client router lands on Home.
+    return res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  }
+  return res.status(404).send('Not found');
 });
 
 // Auto-initialize YouTube thumbnails on server start

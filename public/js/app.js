@@ -45,11 +45,9 @@ const App = {
     this.restoreSession();
     this.initSlideshow();
 
-    // Direct section link via hash
-    const initialHash = window.location.hash.replace('#', '').trim();
-    if (initialHash && document.getElementById(`view-${initialHash}`)) {
-      this.state.activeView = initialHash;
-    }
+    // Direct page link: clean URL (/paid-courses) or legacy hash (#paid-courses)
+    try { window.history.scrollRestoration = 'manual'; } catch (_) {}
+    this.state.activeView = this.resolveInitialView();
 
     this.renderActiveView();
   },
@@ -180,14 +178,14 @@ const App = {
               <span class="user-role-badge" style="background:#10b981;">STUDENT</span>
             </div>
             <button class="btn btn-outline" style="padding:0.35rem 0.55rem; font-size:0.75rem; border-color:#cbd5e1; color:#94a3b8;" onclick="App.logout()" title="Logout / Switch Account">
-              🚪 Logout
+              Logout
             </button>
           </div>
         `;
       }
     } else {
       userContainer.innerHTML = `
-        <button class="btn btn-primary" style="padding:0.45rem 1rem; font-size:0.85rem; font-weight:700;" onclick="App.openLoginModal()">
+        <button class="btn btn-primary" onclick="App.openLoginModal()">
           Student Login
         </button>
       `;
@@ -304,13 +302,13 @@ const App = {
 
   getExamLabel(key) {
     const map = {
-      'airforce': '✈️ Indian Airforce (Agniveer Vayu)',
-      'phase2': '🎯 Airforce Phase-II (GD & SRT Special)',
-      'navy': '⚓ Indian Navy (SSR / MR)',
-      'army': '🎖️ Indian Army (Agniveer GD / Tech)',
-      'icg': '🛡️ Indian Coast Guard (ICG Navik)'
+      'airforce': 'Indian Airforce (Agniveer Vayu)',
+      'phase2': 'Airforce Phase-II (GD & SRT Special)',
+      'navy': 'Indian Navy (SSR / MR)',
+      'army': 'Indian Army (Agniveer GD / Tech)',
+      'icg': 'Indian Coast Guard (ICG Navik)'
     };
-    return map[key] || '✈️ Indian Airforce (Agniveer Vayu)';
+    return map[key] || 'Indian Airforce (Agniveer Vayu)';
   },
 
   applyTargetExamFilter() {
@@ -356,20 +354,179 @@ const App = {
     return hasPendingOrder;
   },
 
-  // 3. Navigation between Views
-  navigateTo(viewName) {
-    this.state.activeView = viewName;
+  // 3. Navigation between Views (clean URLs, Selection Clear style process)
+  routePaths: {
+    'home': '/',
+    'current-affairs': '/current-affairs',
+    'paid-courses': '/paid-courses',
+    'free-test-series': '/free-test-series',
+    'our-selections': '/our-selections',
+    'paid-test-series': '/paid-test-series',
+    'ebooks': '/ebooks',
+    'pyq-pdfs': '/pyq-pdfs',
+    'syllabus': '/syllabus',
+    'social-links': '/social-links',
+    'phase2': '/phase2',
+    'my-courses': '/my-courses',
+    'admin-panel': '/admin-panel',
+    'course-classroom': '/course-classroom',
+    'phase2-classroom': '/phase2-classroom',
+    'quiz-portal': '/quiz-portal',
+    'test-viewport': '/test-viewport',
+    'srt-viewport': '/srt-viewport'
+  },
+
+  pageTitles: {
+    'home': 'SKC DEFENCE ACADEMY | Official Portal - IAF, Navy, Army, ICG',
+    'current-affairs': 'Current Affairs | SKC Defence Academy',
+    'paid-courses': 'Paid Courses | SKC Defence Academy',
+    'free-test-series': 'Free Test Series | SKC Defence Academy',
+    'our-selections': 'Our Selections | SKC Defence Academy',
+    'paid-test-series': 'Paid Test Series | SKC Defence Academy',
+    'ebooks': 'E-Books | SKC Defence Academy',
+    'pyq-pdfs': 'PYQ PDFs | SKC Defence Academy',
+    'syllabus': 'Syllabus | SKC Defence Academy',
+    'social-links': 'Social Links | SKC Defence Academy',
+    'phase2': 'Phase-II (GD & SRT) | SKC Defence Academy',
+    'my-courses': 'My Library | SKC Defence Academy',
+    'admin-panel': 'Admin Panel | SKC Defence Academy',
+    'course-classroom': 'Course Classroom | SKC Defence Academy',
+    'phase2-classroom': 'Phase-II Classroom | SKC Defence Academy',
+    'quiz-portal': 'Quiz Portal | SKC Defence Academy',
+    'test-viewport': 'CBT Test | SKC Defence Academy',
+    'srt-viewport': 'SRT Simulator | SKC Defence Academy'
+  },
+
+  // Internal screens need in-session state (selected course/batch, running
+  // test). On a direct open/refresh without that state they land on their
+  // parent page instead of a blank or wrong screen.
+  internalParentViews: {
+    'course-classroom': 'paid-courses',
+    'phase2-classroom': 'phase2',
+    'quiz-portal': 'phase2',
+    'test-viewport': 'free-test-series',
+    'srt-viewport': 'phase2'
+  },
+
+  pathForView(viewName) {
+    return this.routePaths[viewName] || '/';
+  },
+
+  viewForPath(pathname) {
+    const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+    if (clean === '/' || clean === '/home') return 'home';
+    const name = clean.slice(1);
+    return this.routePaths[name] ? name : null;
+  },
+
+  isInternalViewReady(viewName) {
+    const visited = this._sessionViews || {};
+    if (viewName === 'course-classroom') return !!visited['course-classroom'];
+    if (viewName === 'phase2-classroom') return !!visited['phase2-classroom'];
+    if (viewName === 'quiz-portal') return !!((this.quizState && this.quizState.quiz) || this.cbtMockState);
+    if (viewName === 'test-viewport') return !!window.cbtEngineInstance;
+    if (viewName === 'srt-viewport') return !!window.srtEngineInstance;
+    return true;
+  },
+
+  resolveView(viewName) {
+    if (this.internalParentViews[viewName] && !this.isInternalViewReady(viewName)) {
+      return this.internalParentViews[viewName];
+    }
+    return viewName;
+  },
+
+  resolveInitialView() {
+    const hashView = window.location.hash.replace('#', '').trim();
+    let view = null;
+    if (hashView && this.routePaths[hashView]) {
+      view = hashView; // legacy #paid-courses style link
+    } else {
+      view = this.viewForPath(window.location.pathname) || 'home';
+    }
+    view = this.resolveView(view);
+    // Canonicalise the address bar (hash -> clean URL, trailing slash,
+    // internal-screen refresh -> parent page) without adding a history entry.
     try {
-      if (window.location.hash.replace('#', '') !== viewName) {
-        window.history.pushState(null, '', `#${viewName}`);
+      const canonical = this.pathForView(view) + (window.location.search || '');
+      if (window.location.pathname + window.location.search + window.location.hash !== canonical) {
+        window.history.replaceState({ view }, '', canonical);
       }
     } catch (_) {}
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return view;
+  },
+
+  // Real <a href="/paid-courses"> links: normal click stays in-app,
+  // Ctrl/Cmd/middle click opens the clean URL in a new tab like a real page.
+  navLink(event, viewName) {
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1)) {
+      return true;
+    }
+    if (event) event.preventDefault();
+    this.navigateTo(viewName);
+    return false;
+  },
+
+  toggleMenuDrawer(open) {
+    const drawer = document.getElementById('menu-drawer');
+    const overlay = document.getElementById('menu-drawer-overlay');
+    if (drawer) drawer.classList.toggle('open', !!open);
+    if (overlay) overlay.classList.toggle('open', !!open);
+    document.body.classList.toggle('drawer-open', !!open);
+  },
+
+  updateShellState(viewName) {
+    document.title = this.pageTitles[viewName] || this.pageTitles['home'];
+    document.body.dataset.view = viewName;
+
+    document.querySelectorAll('[data-nav-view]').forEach(link => {
+      const isActive = link.dataset.navView === viewName;
+      link.classList.toggle('active', isActive);
+      if (isActive) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+
+    const bottomActiveFor = {
+      'paid-test-series': 'free-test-series',
+      'course-classroom': 'paid-courses',
+      'phase2-classroom': 'phase2',
+      'quiz-portal': 'phase2',
+      'test-viewport': 'free-test-series',
+      'srt-viewport': 'phase2'
+    };
+    const bottomView = bottomActiveFor[viewName] || viewName;
+    document.querySelectorAll('[data-bottom-view]').forEach(link => {
+      link.classList.toggle('active', link.dataset.bottomView === bottomView);
+    });
+    const moreBtn = document.getElementById('mobile-more-btn');
+    if (moreBtn) {
+      const drawerViews = ['current-affairs', 'paid-test-series', 'ebooks', 'pyq-pdfs',
+        'syllabus', 'our-selections', 'social-links', 'my-courses'];
+      moreBtn.classList.toggle('active', drawerViews.includes(viewName));
+    }
 
     // Highlight button in 10-button grid if applicable
     document.querySelectorAll('.home-btn-card').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.view === viewName);
     });
+  },
+
+  navigateTo(viewName, options = {}) {
+    const view = this.routePaths[viewName] ? viewName : 'home';
+    this.state.activeView = view;
+    this._sessionViews = this._sessionViews || {};
+    if (!options.fromHistory) this._sessionViews[view] = true;
+    this.toggleMenuDrawer(false);
+    try {
+      const targetPath = this.pathForView(view);
+      if (options.replace) {
+        window.history.replaceState({ view }, '', targetPath);
+      } else if (!options.fromHistory &&
+                 (window.location.pathname !== targetPath || window.location.hash)) {
+        window.history.pushState({ view }, '', targetPath);
+      }
+    } catch (_) {}
+    window.scrollTo(0, 0);
 
     // Ping traffic analytics
     try {
@@ -391,7 +548,7 @@ const App = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          section: sectionLabels[viewName] || viewName,
+          section: sectionLabels[view] || view,
           device: isMobile ? 'Mobile' : 'Desktop'
         })
       }).catch(() => {});
@@ -428,6 +585,8 @@ const App = {
     if (view === 'current-affairs') this.renderCurrentAffairs();
     if (view === 'my-courses') this.renderMyCourses();
     if (view === 'admin-panel') this.renderAdminPanel();
+
+    this.updateShellState(view);
 
     // Ensure all static admin-only buttons are strictly hidden for non-admin users
     this.updateUserUI();
@@ -493,7 +652,7 @@ const App = {
       <div class="selection-slide-card" onclick="App.openSelectionModal(${idx})">
         <div class="selection-img-wrapper">
           <div class="selection-badge-corner">${sel.intake || 'Intake 02/2027'}</div>
-          <img src="${sel.image}" alt="${sel.name}" loading="lazy" onerror="this.src='/uploads/logo.png'">
+          <img src="${sel.image || '/uploads/logo.png'}" alt="${sel.name} - SKC Defence Academy selection" class="selection-photo" loading="lazy" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.style.objectFit='contain';this.style.background='#071b4b';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}">
         </div>
         <h4>${sel.name}</h4>
         <span class="exam-pill">${sel.exam}</span>
@@ -507,7 +666,7 @@ const App = {
     const modalBody = document.getElementById('selection-modal-body');
     modalBody.innerHTML = `
       <div style="text-align:center;">
-        <img src="${sel.image}" style="max-width:100%; max-height:420px; border-radius:10px; margin-bottom:1rem; border:2px solid #ca8a04; box-shadow:0 8px 25px rgba(0,0,0,0.25);" onerror="this.src='/uploads/logo.png'">
+        <img src="${sel.image || '/uploads/logo.png'}" alt="${sel.name} - SKC Defence Academy selection" class="selection-modal-photo" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.display='none'}">
         <h3 style="font-size:1.4rem; color:#0a192f; margin-bottom:0.3rem;">${sel.name}</h3>
         <p style="color:#0284c7; font-weight:700; margin-bottom:0.5rem;">${sel.exam} • ${sel.post || 'Airmen'}</p>
         <div style="background:#f1f5f9; padding:0.6rem 1.25rem; border-radius:8px; display:inline-block; margin-bottom:1rem;">
@@ -561,16 +720,16 @@ const App = {
     if (navContainer) {
       navContainer.innerHTML = `
         <button class="folder-tab-btn ${activeCat === 'all' ? 'active' : ''}" onclick="App.selectPaidCourseCategory('all')">
-          📁 All Batches Folder <span class="folder-tab-badge">${allCourses.length}</span>
+          All Batches Folder <span class="folder-tab-badge">${allCourses.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'airforce' ? 'active' : ''}" onclick="App.selectPaidCourseCategory('airforce')">
-          ✈️ Airforce Folder <span class="folder-tab-badge">${afCourses.length}</span>
+          Airforce Folder <span class="folder-tab-badge">${afCourses.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'navy' ? 'active' : ''}" onclick="App.selectPaidCourseCategory('navy')">
-          ⚓ Navy Folder <span class="folder-tab-badge">${navyCourses.length}</span>
+          Navy Folder <span class="folder-tab-badge">${navyCourses.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'army' ? 'active' : ''}" onclick="App.selectPaidCourseCategory('army')">
-          🎖️ Army Folder <span class="folder-tab-badge">${armyCourses.length}</span>
+          Army Folder <span class="folder-tab-badge">${armyCourses.length}</span>
         </button>
       `;
     }
@@ -615,9 +774,9 @@ const App = {
       const isPending = this.isBatchPendingApproval(course.id);
       return `
         <div class="content-card">
-          <img src="${course.thumbnail || '/uploads/banner.png'}" class="content-card-thumb" alt="${course.title}">
+          <img src="${course.thumbnail || course.poster || '/uploads/banner.png'}" class="content-card-thumb course-card-img" alt="${course.title}" loading="lazy" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/uploads/banner.png'}else{this.onerror=null;this.style.visibility='hidden'}">
           <div class="content-card-body">
-            <span class="batch-badge" style="background:#e0f2fe; color:#0369a1;">${course.category} • ${course.badge}</span>
+            <span class="batch-badge" style="background:#e0f2fe; color:#0369a1;">${[course.category, course.badge].filter(Boolean).join(' • ')}</span>
             <h3>${course.title}</h3>
             <p>${course.description}</p>
             <ul class="card-meta-list">
@@ -849,7 +1008,7 @@ const App = {
                 </div>
                 <div class="gd-card-media-layout">
                   <div class="gd-card-thumb-container" onclick="App.playVideoModal('${ytId || 'ysz5S6PUM-U'}', '${(v.title || 'Video Lecture').replace(/'/g, "\\'")}')">
-                    <img src="${thumbUrl}" onerror="if(this.src!=='https://img.youtube.com/vi/${ytId}/hqdefault.jpg'){this.src='https://img.youtube.com/vi/${ytId}/hqdefault.jpg'}else{this.src='/uploads/banner.png'}">
+                    <img src="${thumbUrl}" alt="${(v.title || 'Video Lecture').replace(/"/g, '')}" class="yt-thumb-img" loading="lazy" decoding="async" onerror="if(this.dataset.fb!=='hq'&&'${ytId}'){this.dataset.fb='hq';this.src='https://img.youtube.com/vi/${ytId}/hqdefault.jpg'}else if(this.dataset.fb!=='logo'){this.dataset.fb='logo';this.style.objectFit='contain';this.style.background='#071b4b';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}">
                     <div class="gd-card-thumb-overlay">
                       <div class="gd-card-play-icon">▶</div>
                     </div>
@@ -1005,16 +1164,16 @@ const App = {
     if (navContainer) {
       navContainer.innerHTML = `
         <button class="folder-tab-btn ${activeCat === 'all' ? 'active' : ''}" onclick="App.selectFreeTestCategory('all')">
-          📁 All Free Tests Folder <span class="folder-tab-badge">${allTests.length}</span>
+          All Free Tests Folder <span class="folder-tab-badge">${allTests.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'airforce' ? 'active' : ''}" onclick="App.selectFreeTestCategory('airforce')">
-          ✈️ Airforce Folder <span class="folder-tab-badge">${afTests.length}</span>
+          Airforce Folder <span class="folder-tab-badge">${afTests.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'navy' ? 'active' : ''}" onclick="App.selectFreeTestCategory('navy')">
-          ⚓ Navy Folder <span class="folder-tab-badge">${navyTests.length}</span>
+          Navy Folder <span class="folder-tab-badge">${navyTests.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'army' ? 'active' : ''}" onclick="App.selectFreeTestCategory('army')">
-          🎖️ Army Folder <span class="folder-tab-badge">${armyTests.length}</span>
+          Army Folder <span class="folder-tab-badge">${armyTests.length}</span>
         </button>
       `;
     }
@@ -1323,7 +1482,7 @@ const App = {
       const count = s && s.tests ? s.tests.length : 0;
       return `
         <button class="pts-tab-btn ${this.state.selectedPtsCategory === cat ? 'active' : ''}" onclick="App.selectPtsCategory('${cat}')">
-          ${cat === 'Airforce' ? '✈️ Indian Airforce' : (cat === 'Navy' ? '⚓ Indian Navy' : (cat === 'ICG' ? '🛡️ Coast Guard' : '🎖️ Indian Army'))}
+          ${cat === 'Airforce' ? 'Indian Airforce' : (cat === 'Navy' ? 'Indian Navy' : (cat === 'ICG' ? '🛡️ Coast Guard' : 'Indian Army'))}
           <span class="folder-tab-badge" style="margin-left:0.35rem;">${count}</span>
         </button>
       `;
@@ -1484,7 +1643,7 @@ const App = {
       const isPurchased = this.state.user && (this.state.user.purchasedEbooks || []).includes(eb.id);
       return `
         <div class="content-card" style="max-width:880px; margin:0 auto; flex-direction:row; flex-wrap:wrap;">
-          <img src="${eb.coverImage || '/uploads/banner.png'}" style="width:260px; object-fit:cover; min-height:300px;" alt="${eb.title}">
+          <img src="${eb.coverImage || '/uploads/banner.png'}" class="ebook-cover-img" alt="${eb.title} cover" loading="lazy" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/uploads/banner.png'}else{this.onerror=null;this.style.visibility='hidden'}">
           <div class="content-card-body" style="flex:1; min-width:280px;">
             <span class="batch-badge" style="background:#ede9fe; color:#6d28d9;">Exclusive E-Book • ${eb.pages} Pages</span>
             <h3 style="font-size:1.35rem;">${eb.title}</h3>
@@ -1595,19 +1754,19 @@ ${eb.previewText || 'Sample preview chapter...'}
     if (navContainer) {
       navContainer.innerHTML = `
         <button class="folder-tab-btn ${activeCat === 'all' ? 'active' : ''}" onclick="App.selectPyqCategory('all')">
-          📁 All PYQs Folder <span class="folder-tab-badge">${allPyqs.length}</span>
+          All PYQs Folder <span class="folder-tab-badge">${allPyqs.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'airforce' ? 'active' : ''}" onclick="App.selectPyqCategory('airforce')">
-          ✈️ Airforce Folder <span class="folder-tab-badge">${afPyqs.length}</span>
+          Airforce Folder <span class="folder-tab-badge">${afPyqs.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'navy' ? 'active' : ''}" onclick="App.selectPyqCategory('navy')">
-          ⚓ Navy Folder <span class="folder-tab-badge">${navyPyqs.length}</span>
+          Navy Folder <span class="folder-tab-badge">${navyPyqs.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'icg' ? 'active' : ''}" onclick="App.selectPyqCategory('icg')">
-          🛡️ Coast Guard Folder <span class="folder-tab-badge">${icgPyqs.length}</span>
+          Coast Guard Folder <span class="folder-tab-badge">${icgPyqs.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'army' ? 'active' : ''}" onclick="App.selectPyqCategory('army')">
-          🎖️ Army Folder <span class="folder-tab-badge">${armyPyqs.length}</span>
+          Army Folder <span class="folder-tab-badge">${armyPyqs.length}</span>
         </button>
       `;
     }
@@ -1720,19 +1879,19 @@ ${eb.previewText || 'Sample preview chapter...'}
     if (navContainer) {
       navContainer.innerHTML = `
         <button class="folder-tab-btn ${activeCat === 'all' ? 'active' : ''}" onclick="App.selectSyllabusCategory('all')">
-          📁 All Syllabus Folder <span class="folder-tab-badge">${allSyllabus.length}</span>
+          All Syllabus Folder <span class="folder-tab-badge">${allSyllabus.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'airforce' ? 'active' : ''}" onclick="App.selectSyllabusCategory('airforce')">
-          ✈️ Airforce Folder <span class="folder-tab-badge">${afSyllabus.length}</span>
+          Airforce Folder <span class="folder-tab-badge">${afSyllabus.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'navy' ? 'active' : ''}" onclick="App.selectSyllabusCategory('navy')">
-          ⚓ Navy Folder <span class="folder-tab-badge">${navySyllabus.length}</span>
+          Navy Folder <span class="folder-tab-badge">${navySyllabus.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'icg' ? 'active' : ''}" onclick="App.selectSyllabusCategory('icg')">
-          🛡️ Coast Guard Folder <span class="folder-tab-badge">${icgSyllabus.length}</span>
+          Coast Guard Folder <span class="folder-tab-badge">${icgSyllabus.length}</span>
         </button>
         <button class="folder-tab-btn ${activeCat === 'army' ? 'active' : ''}" onclick="App.selectSyllabusCategory('army')">
-          🎖️ Army Folder <span class="folder-tab-badge">${armySyllabus.length}</span>
+          Army Folder <span class="folder-tab-badge">${armySyllabus.length}</span>
         </button>
       `;
     }
@@ -2093,7 +2252,7 @@ ${eb.previewText || 'Sample preview chapter...'}
               <div class="gd-card-media-layout">
                 <!-- Thumbnail -->
                 <div class="gd-card-thumb-container" onclick="App.playVideoModal('${c.youtubeId}', '${c.title.replace(/'/g, "\\'")}')">
-                  <img src="${c.thumbnail || c.hqThumbnail || ('https://img.youtube.com/vi/' + (c.youtubeId || '') + '/hqdefault.jpg')}" onerror="if(this.src!=='https://img.youtube.com/vi/${c.youtubeId}/hqdefault.jpg'){this.src='https://img.youtube.com/vi/${c.youtubeId}/hqdefault.jpg'}else{this.src='/uploads/banner.png'}">
+                  <img src="${c.thumbnail || c.hqThumbnail || ('https://img.youtube.com/vi/' + (c.youtubeId || '') + '/hqdefault.jpg')}" alt="${(c.title || 'GD Class').replace(/"/g, '')}" class="yt-thumb-img" loading="lazy" decoding="async" onerror="if(this.dataset.fb!=='hq'&&'${c.youtubeId}'){this.dataset.fb='hq';this.src='https://img.youtube.com/vi/${c.youtubeId}/hqdefault.jpg'}else if(this.dataset.fb!=='logo'){this.dataset.fb='logo';this.style.objectFit='contain';this.style.background='#071b4b';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}">
                   <div class="gd-card-thumb-overlay">
                     <div class="gd-card-play-icon">▶</div>
                   </div>
@@ -2507,7 +2666,7 @@ ${eb.previewText || 'Sample preview chapter...'}
 
                     <div class="gd-card-media-layout">
                       <div class="gd-card-thumb-container" onclick="App.playVideoModal('${v.youtubeId}', '${v.title.replace(/'/g, "\\'")}')">
-                        <img src="${v.thumbnail || v.hqThumbnail || ('https://img.youtube.com/vi/' + (v.youtubeId || '') + '/hqdefault.jpg')}" onerror="if(this.src!=='https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg'){this.src='https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg'}else{this.src='/uploads/banner.png'}">
+                        <img src="${v.thumbnail || v.hqThumbnail || ('https://img.youtube.com/vi/' + (v.youtubeId || '') + '/hqdefault.jpg')}" alt="${(v.title || 'Video Lecture').replace(/"/g, '')}" class="yt-thumb-img" loading="lazy" decoding="async" onerror="if(this.dataset.fb!=='hq'&&'${v.youtubeId}'){this.dataset.fb='hq';this.src='https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg'}else if(this.dataset.fb!=='logo'){this.dataset.fb='logo';this.style.objectFit='contain';this.style.background='#071b4b';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}">
                         <div class="gd-card-thumb-overlay">
                           <div class="gd-card-play-icon">▶</div>
                         </div>
@@ -2719,7 +2878,7 @@ ${eb.previewText || 'Sample preview chapter...'}
       } else if (this.quizState && this.quizState.quiz) {
         this.renderClassQuizView();
       } else {
-        this.navigateTo('phase2');
+        this.navigateTo('phase2', { replace: true });
       }
     }
   },
@@ -3580,7 +3739,7 @@ ${eb.previewText || 'Sample preview chapter...'}
             
             <!-- Poster Thumbnail -->
             <div style="flex:0 0 160px; max-width:180px; text-align:center;">
-              <img src="/uploads/current_affairs_batch_poster.jpg" alt="Current Affairs Batch Poster" style="width:100%; border-radius:10px; border:2px solid #38bdf8; box-shadow:0 6px 18px rgba(0,0,0,0.4); display:block; cursor:pointer;" onclick="App.openMediaModal('/uploads/current_affairs_batch_poster.jpg', 'Current Affairs Batch Poster')">
+              <img src="/uploads/current_affairs_batch_poster.jpg" alt="Current Affairs Batch Poster - SKC Defence Academy" class="ca-poster-img" width="1280" height="1280" loading="lazy" decoding="async" onerror="this.onerror=null;this.style.display='none'" onclick="App.openMediaModal('/uploads/current_affairs_batch_poster.jpg', 'Current Affairs Batch Poster')">
               <span style="display:inline-block; margin-top:0.35rem; font-size:0.7rem; color:#94a3b8;">🔍 Click to enlarge</span>
             </div>
 
@@ -4526,7 +4685,7 @@ ${eb.previewText || 'Sample preview chapter...'}
                 <tr>
                   <td>
                     <div style="position:relative; width:80px; height:45px; border-radius:4px; overflow:hidden; cursor:pointer;" onclick="App.playVideoModal('${c.youtubeId}', '${c.title.replace(/'/g, "\\'")}')">
-                      <img src="${c.thumbnail || c.hqThumbnail || ('https://img.youtube.com/vi/' + (c.youtubeId || '') + '/hqdefault.jpg')}" style="width:100%; height:100%; object-fit:cover;" onerror="if(this.src!=='https://img.youtube.com/vi/${c.youtubeId}/hqdefault.jpg'){this.src='https://img.youtube.com/vi/${c.youtubeId}/hqdefault.jpg'}else{this.src='/uploads/banner.png'}">
+                      <img src="${c.thumbnail || c.hqThumbnail || ('https://img.youtube.com/vi/' + (c.youtubeId || '') + '/hqdefault.jpg')}" alt="${(c.title || 'GD Class').replace(/"/g, '')}" class="yt-thumb-img" loading="lazy" decoding="async" onerror="if(this.dataset.fb!=='hq'&&'${c.youtubeId}'){this.dataset.fb='hq';this.src='https://img.youtube.com/vi/${c.youtubeId}/hqdefault.jpg'}else if(this.dataset.fb!=='logo'){this.dataset.fb='logo';this.style.objectFit='contain';this.style.background='#071b4b';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}">
                       <div style="position:absolute; inset:0; background:rgba(0,0,0,0.3); display:flex; align-items:center; justify-content:center; color:#fff; font-size:0.75rem;">▶</div>
                     </div>
                   </td>
@@ -4622,7 +4781,7 @@ ${eb.previewText || 'Sample preview chapter...'}
       };
 
       const examLabels = {
-        'airforce': '✈️ Airforce X/Y',
+        'airforce': 'Airforce X/Y',
         'phase2': '🎯 Phase-II (GD & SRT)',
         'navy': '⚓ Navy SSR/MR',
         'army': '🎖️ Army GD',
@@ -4692,7 +4851,7 @@ ${eb.previewText || 'Sample preview chapter...'}
                 <tr><td colspan="6" style="text-align:center; padding:2rem; color:#64748b;">No students registered yet. They will appear here immediately as they visit or log in.</td></tr>
               ` : allStudents.map(u => {
                 const isPaid = (u.purchasedCourses || []).length > 0;
-                const examText = examLabels[u.targetExam] || u.targetExam || '✈️ Airforce X/Y';
+                const examText = examLabels[u.targetExam] || u.targetExam || 'Airforce X/Y';
                 return `
                   <tr class="student-row" data-name="${(u.name || '').toLowerCase()}" data-phone="${u.phone || ''}" data-exam="${u.targetExam || 'airforce'}">
                     <td>
@@ -4786,7 +4945,7 @@ ${eb.previewText || 'Sample preview chapter...'}
               <tbody>
                 ${this.state.selections.map(s => `
                   <tr>
-                    <td><img src="${s.image}" style="width:40px; height:40px; border-radius:50%; object-fit:cover;" onerror="this.src='/uploads/logo.png'"></td>
+                    <td><img src="${s.image || '/uploads/logo.png'}" alt="${s.name}" class="admin-selection-photo" loading="lazy" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.style.objectFit='contain';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}"></td>
                     <td><strong>${s.name}</strong></td>
                     <td>${s.exam}</td>
                     <td>${s.intake}</td>
@@ -6212,7 +6371,7 @@ ${eb.previewText || 'Sample preview chapter...'}
       <!-- Verified Merchant QR & UPI Details -->
       <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:12px; padding:1.25rem; text-align:center; margin-bottom:1.25rem;">
         <div style="display:inline-block; padding:8px; background:#fff; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.08); margin-bottom:0.75rem;">
-          <img src="${qrSrc}" alt="SKC Defence Official Payment QR" style="width:200px; height:200px; object-fit:contain; border-radius:8px; display:block;" onerror="this.src='/uploads/payment_qr.jpg'">
+          <img src="${qrSrc}" alt="SKC Defence Academy official payment QR code" class="payment-qr-img" width="801" height="1280" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='/uploads/payment_qr.jpg'}else{this.onerror=null;this.style.display='none'}">
         </div>
 
         <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:0.65rem 0.85rem; margin-bottom:0.75rem; text-align:left;">
@@ -8117,6 +8276,15 @@ ${eb.previewText || 'Sample preview chapter...'}
   },
 
   // 15. Modals Helper
+  openMediaModal(src, title) {
+    const modalBody = document.getElementById('generic-modal-body');
+    const modalTitle = document.getElementById('generic-modal-title');
+    if (!modalBody) return;
+    if (modalTitle) modalTitle.innerText = title || 'Image';
+    modalBody.innerHTML = `<img src="${src}" alt="${(title || 'SKC Defence Academy image').replace(/"/g, '')}" class="media-modal-img" decoding="async" onerror="this.onerror=null;this.style.display='none'">`;
+    this.openModal('generic-modal');
+  },
+
   openModal(modalId) {
     const m = document.getElementById(modalId);
     if (m) m.classList.add('open');
@@ -8168,7 +8336,7 @@ ${eb.previewText || 'Sample preview chapter...'}
       box.innerHTML = `
         <div style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap;">
           <div style="position:relative; width:130px; height:74px; border-radius:6px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.18); flex-shrink:0;">
-            <img src="https://img.youtube.com/vi/${ytId}/mqdefault.jpg" style="width:100%; height:100%; object-fit:cover;" onerror="this.src='https://img.youtube.com/vi/${ytId}/hqdefault.jpg'">
+            <img src="https://img.youtube.com/vi/${ytId}/mqdefault.jpg" alt="YouTube video thumbnail preview" class="yt-thumb-img" loading="lazy" decoding="async" onerror="if(this.dataset.fb!=='hq'&&'${ytId}'){this.dataset.fb='hq';this.src='https://img.youtube.com/vi/${ytId}/hqdefault.jpg'}else if(this.dataset.fb!=='logo'){this.dataset.fb='logo';this.style.objectFit='contain';this.style.background='#071b4b';this.src='/uploads/logo.png'}else{this.onerror=null;this.style.visibility='hidden'}">
             <div style="position:absolute; inset:0; background:rgba(0,0,0,0.25); display:flex; align-items:center; justify-content:center; color:#fff; font-size:1.1rem;">▶</div>
           </div>
           <div>
@@ -8275,11 +8443,20 @@ ${eb.previewText || 'Sample preview chapter...'}
       this.updateSlideshowPosition();
     });
 
-    // Handle back/forward navigation
+    // Handle back/forward navigation on clean URLs (legacy hash tolerated)
     window.addEventListener('popstate', () => {
-      const target = window.location.hash.replace('#', '').trim() || 'home';
-      if (target !== this.state.activeView && document.getElementById(`view-${target}`)) {
-        this.navigateTo(target);
+      const hashView = window.location.hash.replace('#', '').trim();
+      let target = (hashView && this.routePaths[hashView])
+        ? hashView
+        : (this.viewForPath(window.location.pathname) || 'home');
+      target = this.resolveView(target);
+      try {
+        window.history.replaceState({ view: target }, '', this.pathForView(target));
+      } catch (_) {}
+      if (target !== this.state.activeView) {
+        this.navigateTo(target, { fromHistory: true });
+      } else {
+        this.updateShellState(target);
       }
     });
   }
