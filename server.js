@@ -921,10 +921,16 @@ app.get('/api/admin/test-attempts', requireAdmin, async (req, res) => {
 
 // Admin Reset / Clear Attempts for a Test
 app.delete('/api/admin/test-attempts/:testId', requireAdmin, async (req, res) => {
-  let attempts = await readAttempts();
-  attempts = attempts.filter(a => a.testId !== req.params.testId);
-  await writeAttempts(attempts);
-  res.json({ success: true, message: 'Test attempts reset successfully' });
+  for (let i = 0; i < 6; i++) {
+    try {
+      let attempts = await readAttempts();
+      attempts = attempts.filter(a => a.testId !== req.params.testId);
+      await writeAttempts(attempts);
+      return res.json({ success: true, message: 'Test attempts reset successfully' });
+    } catch (e) {
+      if (!(e instanceof StoreConflictError) || i === 5) throw e;
+    }
+  }
 });
 
 // ======================== TRAFFIC ANALYTICS API ========================
