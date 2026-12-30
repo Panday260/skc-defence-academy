@@ -8602,3 +8602,58 @@ window.App = App;
 document.addEventListener('DOMContentLoaded', () => {
   App.init();
 });
+
+/* ===== Home hero flash slideshow (30 Dec 2026) ===== */
+(function initFlashSlideshow() {
+  function start() {
+    var root = document.getElementById('flash-slideshow');
+    if (!root) return;
+    var slides = root.querySelectorAll('.flash-slide');
+    var dots = root.querySelectorAll('.flash-dot');
+    if (slides.length < 2) return;
+    var index = 0;
+    var timer = null;
+    function show(next) {
+      index = ((next % slides.length) + slides.length) % slides.length;
+      slides.forEach(function (slide, i) { slide.classList.toggle('active', i === index); });
+      dots.forEach(function (dot, i) { dot.classList.toggle('active', i === index); });
+    }
+    function play() {
+      stop();
+      timer = setInterval(function () { show(index + 1); }, 3500);
+    }
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+    }
+    dots.forEach(function (dot) {
+      dot.addEventListener('click', function () {
+        show(parseInt(dot.getAttribute('data-flash-slide'), 10) || 0);
+        play();
+      });
+    });
+    root.addEventListener('mouseenter', stop);
+    root.addEventListener('mouseleave', play);
+    var touchX = null;
+    root.addEventListener('touchstart', function (e) {
+      stop();
+      touchX = e.changedTouches[0].clientX;
+    }, { passive: true });
+    root.addEventListener('touchend', function (e) {
+      if (touchX !== null) {
+        var dx = e.changedTouches[0].clientX - touchX;
+        if (Math.abs(dx) > 40) show(index + (dx < 0 ? 1 : -1));
+        touchX = null;
+      }
+      play();
+    }, { passive: true });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) stop(); else play();
+    });
+    play();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+})();

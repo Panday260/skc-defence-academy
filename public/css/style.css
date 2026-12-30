@@ -3152,3 +3152,69 @@ img { max-width: 100%; }
   .login-card { padding: 1.4rem 1.15rem 1.2rem; border-radius: 20px; }
   .login-card-head h2 { font-size: 1.28rem; }
 }
+
+/* ===== Home hero flash slideshow (30 Dec 2026) ===== */
+.flash-slideshow {
+  position: relative;
+  margin-top: 1rem;
+  margin-bottom: 1.5rem;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border-bottom: 3px solid var(--accent);
+  box-shadow: var(--shadow);
+  background: linear-gradient(135deg, #071b4b, #0a2a6b);
+  touch-action: pan-y;
+  padding-bottom: 1.5rem;
+}
+.flash-slides {
+  position: relative;
+  aspect-ratio: 16 / 9;
+}
+.flash-slide {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  pointer-events: none;
+}
+.flash-slide.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+.flash-slide img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.flash-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.45rem;
+  display: flex;
+  justify-content: center;
+  gap: 0.45rem;
+  z-index: 2;
+}
+.flash-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: width 0.3s ease, background 0.3s ease;
+}
+.flash-dot.active {
+  width: 1.6rem;
+  background: var(--accent);
+}
+@media (min-width: 768px) {
+  .flash-slideshow {
+    margin-top: 1rem;
+    margin-bottom: 2rem;
+  }
+}
