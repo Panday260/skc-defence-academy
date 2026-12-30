@@ -718,6 +718,39 @@ app.delete('/api/free-tests/:id', requireAdmin, async (req, res) => {
   res.json({ success: true });
 });
 
+
+// ---- State-wise rank + cutoff helpers (31 Dec 2026) ----
+const INDIAN_STATES = ['Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry'];
+function cleanState(v) {
+  const t = String(v || '').trim().toLowerCase();
+  return INDIAN_STATES.find(x => x.toLowerCase() === t) || '';
+}
+function cutoffForTest(test, maxMarks) {
+  const c = test && Number(test.cutoffMarks);
+  if (c > 0) return c;
+  const m = Number((test && test.totalMarks) || maxMarks) || 0;
+  return m > 0 ? Math.round(m * 0.6 * 100) / 100 : 0;
+}
+async function findTestById(testId) {
+  try {
+    const db = await readDb();
+    const paid = (db.paidTestSeries || []).flatMap(x => x.tests || []).find(t => t.id === testId);
+    if (paid) return paid;
+    return (db.freeTests || []).find(t => t.id === testId) || null;
+  } catch (_) { return null; }
+}
+// Ek student = uska best attempt (score zyada, tie par time kam).
+function bestAttemptsPerStudent(list) {
+  const byKey = new Map();
+  for (const a of list) {
+    const phone = String(a.studentPhone || '').replace(/\D/g, '').slice(-10);
+    const key = phone.length === 10 ? 'p:' + phone : 'id:' + a.id;
+    const cur = byKey.get(key);
+    if (!cur || a.score > cur.score || (a.score === cur.score && (a.timeSpentSeconds || 0) < (cur.timeSpentSeconds || 0))) byKey.set(key, a);
+  }
+  return [...byKey.values()].sort((a, b) => (b.score - a.score) || ((a.timeSpentSeconds || 0) - (b.timeSpentSeconds || 0)));
+}
+
 // ======================== TEST ATTEMPTS & LIVE LEADERBOARD ========================
 // Submit Test Attempt
 app.post('/api/tests/submit-attempt', async (req, res) => {
@@ -734,14 +767,26 @@ app.post('/api/tests/submit-attempt', async (req, res) => {
       incorrectCount,
       skipped,
       timeSpentSeconds,
-      timeSpentFormatted
+      timeSpentFormatted,
+      state
     } = req.body;
 
     if (!testId) return res.status(400).json({ success: false, message: 'testId is required' });
 
     const today = getIstDateStr();
-    const cleanPhone = (studentPhone || '').replace(/\D/g, '');
+    const cleanPhone = (studentPhone || '').replace(/\D/g, '').slice(-10);
     const cleanName = (studentName || 'Aspirant Candidate').trim();
+    let studentState = cleanState(state);
+    if (!studentState && cleanPhone.length === 10) {
+      try {
+        const db0 = await readDb();
+        const u = (db0.users || []).find(x => String(x.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone);
+        if (u) studentState = cleanState(u.state);
+      } catch (_) {}
+    }
+    const testMeta = await findTestById(testId);
+    const maxM = Number(maxMarks) || Number(testMeta && testMeta.totalMarks) || 20;
+    const cutoffMarks = cutoffForTest(testMeta, maxM);
 
     const newAttempt = {
       id: 'att_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -750,7 +795,9 @@ app.post('/api/tests/submit-attempt', async (req, res) => {
       studentName: cleanName,
       studentPhone: cleanPhone || 'Verified',
       score: Number(score) || 0,
-      maxMarks: Number(maxMarks) || 20,
+      maxMarks: maxM,
+      state: studentState,
+      cutoffMarks,
       accuracy: String(accuracy || '0'),
       correctCount: Number(correctCount) || 0,
       incorrectCount: Number(incorrectCount) || 0,
@@ -783,22 +830,30 @@ app.post('/api/tests/submit-attempt', async (req, res) => {
       }
     }
 
-    // Compute rank among all attempts for this test
-    const testAttempts = attempts.filter(a => a.testId === testId);
-    testAttempts.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return a.timeSpentSeconds - b.timeSpentSeconds;
-    });
-
-    const rank = testAttempts.findIndex(a => a.id === newAttempt.id || (a.studentPhone === cleanPhone && cleanPhone.length >= 10)) + 1;
+    // Rank: har student ka best attempt, score desc, tie par time kam upar.
+    const ranked = bestAttemptsPerStudent(attempts.filter(a => a.testId === testId));
+    const mine = ranked.find(a => cleanPhone.length === 10
+      ? String(a.studentPhone || '').replace(/\D/g, '').slice(-10) === cleanPhone
+      : a.id === newAttempt.id);
+    const rank = mine ? ranked.indexOf(mine) + 1 : ranked.length;
+    const stateList = studentState ? ranked.filter(a => cleanState(a.state) === studentState) : [];
+    const stateRank = (studentState && mine) ? stateList.indexOf(mine) + 1 : null;
+    const shownScore = mine ? mine.score : newAttempt.score;
 
     res.json({
       success: true,
       message: 'Attempt saved successfully',
       data: {
-        attempt: newAttempt,
+        attempt: mine || newAttempt,
         rank: Math.max(1, rank),
-        totalParticipants: testAttempts.length
+        totalParticipants: ranked.length,
+        state: studentState,
+        stateRank,
+        stateTotalParticipants: stateList.length,
+        score: shownScore,
+        maxMarks: maxM,
+        cutoffMarks,
+        cutoffCleared: cutoffMarks > 0 ? shownScore >= cutoffMarks : null
       }
     });
   } catch (err) {
@@ -812,21 +867,28 @@ app.get('/api/tests/:testId/leaderboard', async (req, res) => {
   try {
     const { testId } = req.params;
     const attempts = await readAttempts();
-    const testAttempts = attempts.filter(a => a.testId === testId);
-
-    // Sort by score desc, then time spent asc
-    testAttempts.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return a.timeSpentSeconds - b.timeSpentSeconds;
+    const best = bestAttemptsPerStudent(attempts.filter(a => a.testId === testId));
+    const testMeta = await findTestById(testId);
+    const cutoffMarks = cutoffForTest(testMeta, best[0] && best[0].maxMarks);
+    const stateCount = {};
+    const ranked = best.map((att, idx) => {
+      const st = cleanState(att.state);
+      if (st) stateCount[st] = (stateCount[st] || 0) + 1;
+      const { studentPhone, ...safe } = att;
+      return {
+        ...safe,
+        state: st,
+        rank: idx + 1,
+        stateRank: st ? stateCount[st] : null,
+        cutoffMarks,
+        cutoffCleared: cutoffMarks > 0 ? att.score >= cutoffMarks : null,
+        maskedPhone: studentPhone && String(studentPhone).length >= 10
+          ? String(studentPhone).slice(0, 4) + '****' + String(studentPhone).slice(-2)
+          : 'Student'
+      };
     });
-
-    const ranked = testAttempts.map((att, idx) => ({
-      ...att,
-      rank: idx + 1,
-      maskedPhone: att.studentPhone && att.studentPhone.length >= 10
-        ? att.studentPhone.slice(0, 4) + '****' + att.studentPhone.slice(-2)
-        : 'Student'
-    }));
+    const wantState = cleanState(req.query.state);
+    const stateLeaderboard = wantState ? ranked.filter(a => a.state === wantState) : [];
 
     const topScorer = ranked[0] || null;
     const avgScore = ranked.length > 0
@@ -838,9 +900,12 @@ app.get('/api/tests/:testId/leaderboard', async (req, res) => {
       data: {
         testId,
         totalAttempts: ranked.length,
+        cutoffMarks,
         topScorer,
         averageScore: avgScore,
-        leaderboard: ranked
+        leaderboard: ranked,
+        state: wantState,
+        stateLeaderboard
       }
     });
   } catch (err) {
@@ -933,6 +998,9 @@ app.post('/api/paid-test-series/:category/tests', requireAdmin, ...withUpload(up
     totalMarks: Number(req.body.totalMarks) || (questions.length > 0 ? questions.length : 50),
     positiveMarks: Number(req.body.positiveMarks) || 1.0,
     negativeMarks: Number(req.body.negativeMarks) || 0.25,
+    subject: (req.body.subject || '').trim(),
+    cutoffMarks: Number(req.body.cutoffMarks) > 0 ? Number(req.body.cutoffMarks)
+      : Math.round((Number(req.body.totalMarks) || (questions.length > 0 ? questions.length : 50)) * 0.6 * 100) / 100,
     pdfUrl: pdfUrl,
     htmlUrl: htmlUrl,
     questions: questions
@@ -970,6 +1038,8 @@ app.put('/api/paid-test-series/:category/tests/:testId', requireAdmin, ...withUp
     durationMinutes: Number(req.body.durationMinutes) || existing.durationMinutes,
     positiveMarks: req.body.positiveMarks !== undefined ? Number(req.body.positiveMarks) : existing.positiveMarks,
     negativeMarks: req.body.negativeMarks !== undefined ? Number(req.body.negativeMarks) : existing.negativeMarks,
+    cutoffMarks: req.body.cutoffMarks !== undefined && Number(req.body.cutoffMarks) > 0
+      ? Number(req.body.cutoffMarks) : (existing.cutoffMarks || cutoffForTest(existing, existing.totalMarks)),
     questions,
     pdfUrl,
     htmlUrl,
@@ -1623,7 +1693,8 @@ app.delete('/api/selections-all/clear', requireAdmin, async (req, res) => {
 
 // 12. Users Management & Onboarding Auth
 app.post('/api/users/auth', async (req, res) => {
-  const { name, phone, email, targetExam } = req.body;
+  const { name, phone, email, targetExam, state } = req.body;
+  const studentState = cleanState(state);
   const cleanName = (name || '').trim();
   const db = await readDb();
   db.users = db.users || [];
@@ -1682,6 +1753,7 @@ app.post('/api/users/auth', async (req, res) => {
       phone: phone || (matchedPreApproved ? matchedPreApproved.phone : ''),
       email: email || '',
       targetExam: targetExam || (matchedPreApproved ? 'phase2' : 'Airforce'),
+      state: studentState,
       role: 'student', // ALWAYS student!
       purchasedCourses: matchedPreApproved ? [matchedPreApproved.batchId] : [],
       purchasedTests: [],
@@ -1699,6 +1771,7 @@ app.post('/api/users/auth', async (req, res) => {
     if (targetExam) {
       user.targetExam = targetExam;
     }
+    if (studentState) user.state = studentState;
     if (matchedPreApproved) {
       user.purchasedCourses = user.purchasedCourses || [];
       if (!user.purchasedCourses.includes(matchedPreApproved.batchId)) {

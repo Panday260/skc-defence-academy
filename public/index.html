@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261230_1">
+  <link rel="stylesheet" href="/css/style.css?v=20261231_1">
 </head>
 <body>
 
@@ -502,6 +502,10 @@
                 <input type="tel" id="auth-signin-phone" placeholder="10-digit mobile number" autocomplete="tel" inputmode="tel" maxlength="13">
                 <span class="login-hint">Format: 98765 43210 (10 digit)</span>
               </div>
+              <div class="login-field">
+                <label for="auth-signin-state">Your State / आपका राज्य (State Rank ke liye)</label>
+                <select id="auth-signin-state"><option value="">State chuno / Select state</option></select>
+              </div>
               <div id="login-error-signin" class="login-error" role="alert" hidden></div>
               <button type="submit" class="login-submit" id="login-submit-signin">Sign In</button>
               <p class="login-switch">Naye student ho? <button type="button" onclick="App.switchLoginTab('create')">Create Account</button></p>
@@ -525,6 +529,10 @@
                   <option value="army">Indian Army (Agniveer GD / Tech)</option>
                   <option value="icg">Indian Coast Guard (ICG Navik)</option>
                 </select>
+              </div>
+              <div class="login-field">
+                <label for="auth-state-select">Your State / आपका राज्य (State Rank ke liye)</label>
+                <select id="auth-state-select"><option value="">State chuno / Select state</option></select>
               </div>
               <div id="login-error-create" class="login-error" role="alert" hidden></div>
               <button type="submit" class="login-submit" id="login-submit-create">Create Account</button>
@@ -671,6 +679,7 @@
       <div class="modal-body" style="flex:1; padding:0; overflow:hidden; position:relative; background:#f8fafc;">
         <iframe id="html-quiz-iframe" src="" style="width:100%; height:100%; border:none;" allowfullscreen></iframe>
       </div>
+      <div id="html-quiz-rank" hidden style="background:#0a192f;color:#fff;padding:0.85rem 1rem;border-top:2px solid #f59e0b;font-size:0.92rem;line-height:1.55;"></div>
     </div>
   </div>
 
@@ -708,8 +717,8 @@
   </div>
 
   <!-- Scripts with Cache Buster for Instant Live Updates -->
-  <script src="/js/test-engine.js?v=20261230_1"></script>
-  <script src="/js/srt-engine.js?v=20261230_1"></script>
-  <script src="/js/app.js?v=20261230_1"></script>
+  <script src="/js/test-engine.js?v=20261231_1"></script>
+  <script src="/js/srt-engine.js?v=20261231_1"></script>
+  <script src="/js/app.js?v=20261231_1"></script>
 </body>
 </html>

@@ -271,7 +271,19 @@ const App = {
     }
   },
 
+  indianStates: ['Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal', 'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi', 'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry'],
+  fillStateSelects() {
+    ['auth-signin-state','auth-state-select'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || el.options.length > 1) return;
+      this.indianStates.forEach(st => { const o=document.createElement('option'); o.value=st; o.textContent=st; el.appendChild(o); });
+    });
+    const saved = (this.state.user && this.state.user.state) || localStorage.getItem('skc_student_state') || '';
+    if (saved) ['auth-signin-state','auth-state-select'].forEach(id => { const el=document.getElementById(id); if (el) el.value=saved; });
+  },
+
   renderLoginPage() {
+    this.fillStateSelects();
     const already = document.getElementById('login-already');
     const forms = document.getElementById('login-forms');
     if (!already || !forms) return;
@@ -327,6 +339,8 @@ const App = {
     const nameInput = document.getElementById(mode === 'create' ? 'auth-name-input' : 'auth-signin-name');
     const phoneInput = document.getElementById(mode === 'create' ? 'auth-phone-input' : 'auth-signin-phone');
     const examSelect = document.getElementById('auth-exam-select');
+    const stateSelect = document.getElementById(mode === 'create' ? 'auth-state-select' : 'auth-signin-state');
+    const studentState = stateSelect ? stateSelect.value : '';
     const submitBtn = document.getElementById('login-submit-' + mode);
 
     const rawName = nameInput ? nameInput.value.trim() : '';
@@ -366,6 +380,11 @@ const App = {
       return;
     }
 
+    if (!studentState) {
+      this.showLoginError(mode, 'Apna State chuno — isse tumhari State Rank banti hai / Please select your state.');
+      if (stateSelect) stateSelect.focus();
+      return;
+    }
     // Normal Student Registration / Login
     if (phone.length !== 10) {
       this.showLoginError(mode, 'Sahi 10-digit mobile number dalo / Please enter your 10-digit mobile number.');
@@ -379,11 +398,13 @@ const App = {
       const res = await fetch('/api/users/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: rawName, phone, targetExam })
+        body: JSON.stringify({ name: rawName, phone, targetExam, state: studentState })
       }).then(r => r.json());
 
       if (res.success && res.user) {
         this.state.user = res.user;
+        if (!this.state.user.state) this.state.user.state = studentState;
+        localStorage.setItem('skc_student_state', this.state.user.state || studentState);
         this.state.targetExam = targetExam;
         localStorage.setItem('skc_active_user', JSON.stringify(this.state.user));
         localStorage.setItem('skc_target_exam', targetExam);
@@ -1705,13 +1726,15 @@ const App = {
             <div class="content-card">
               <div class="content-card-body">
                 <h4>${t.title}</h4>
-                <p>${(t.questions && t.questions.length > 0) ? ('Total Questions: ' + t.questions.length) : (t.htmlUrl ? 'Interactive HTML CBT Mock' : 'PDF Question Paper')} • ${t.durationMinutes || 45} Mins</p>
+                <p>${(t.questions && t.questions.length > 0) ? ('Total Questions: ' + t.questions.length) : (t.htmlUrl ? 'Interactive HTML CBT Mock' : 'PDF Question Paper')} • ${t.durationMinutes || 45} Mins${t.totalMarks ? ' • ' + t.totalMarks + ' Marks' : ''}</p>
+                <p style="font-size:0.8rem;color:#b45309;font-weight:700;">🎯 Cutoff: ${t.cutoffMarks || Math.round((t.totalMarks||0)*0.6)} Marks • 🏆 All India + State Rank</p>
                 <div style="margin-top:auto;">
                   ${isPurchased ? `
                     <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-                      <button class="btn btn-primary" style="flex:1;" onclick="${t.htmlUrl ? `App.launchHtmlQuiz('${t.htmlUrl}', '${(t.title || 'Mock Test').replace(/'/g, "\\'")}')` : `App.launchTest('${t.id}')`}">
+                      <button class="btn btn-primary" style="flex:1;" onclick="${t.htmlUrl ? `App.launchHtmlQuiz('${t.htmlUrl}', '${(t.title || 'Mock Test').replace(/'/g, "\\'")}', '${t.id}', ${t.totalMarks || 0}, ${t.cutoffMarks || 0})` : `App.launchTest('${t.id}')`}">
                         ▶ Attempt Mock
                       </button>
+                      <button class="btn btn-outline" style="padding:0.45rem 0.7rem; font-size:0.82rem;" title="Leaderboard / Rank dekho" onclick="App.openLeaderboardModal('${t.id}')">🏆 Rank</button>
                       ${t.pdfUrl ? `
                         <button class="btn btn-outline" style="padding:0.45rem 0.75rem; font-size:0.82rem;" title="Download PDF Question Paper" onclick="App.downloadWatermarkedPdf('${t.pdfUrl}')">
                           ⬇ PDF
@@ -5406,7 +5429,7 @@ ${eb.previewText || 'Sample preview chapter...'}
     const modalTitle = document.getElementById('generic-modal-title');
     if (!modalBody || !modalTitle) return;
 
-    modalTitle.innerText = '🏆 Daily Live All-India Leaderboard';
+    modalTitle.innerText = '🏆 All India + State Leaderboard';
     modalBody.innerHTML = `<div style="text-align:center; padding:2rem; color:#64748b;">⏳ Fetching live rankings...</div>`;
     this.openModal('generic-modal');
 
@@ -5453,12 +5476,16 @@ ${eb.previewText || 'Sample preview chapter...'}
             <div style="display:flex; gap:1.25rem; flex-wrap:wrap; font-size:0.85rem; color:#cbd5e1; border-top:1px dashed rgba(255,255,255,0.2); padding-top:0.75rem; margin-top:0.5rem;">
               <div>🔥 Top Scorer: <strong style="color:#4ade80;">${data.topScorer ? `${data.topScorer.studentName} (${data.topScorer.score}/${data.topScorer.maxMarks})` : 'N/A'}</strong></div>
               <div>⚡ Average Score: <strong style="color:#38bdf8;">${data.averageScore}</strong></div>
+              <div>🎯 Cutoff: <strong style="color:#fbbf24;">${data.cutoffMarks || '-'} Marks</strong></div>
             </div>
           </div>
 
           <!-- Telegram Action Bar -->
           <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:1rem; flex-wrap:wrap;">
-            <span style="font-size:0.85rem; font-weight:700; color:#0f172a;">All-India Rank Table:</span>
+            <span style="font-size:0.85rem; font-weight:700; color:#0f172a;">
+              <button class="btn btn-primary" style="font-size:0.8rem;padding:0.3rem 0.7rem;" onclick="App.filterLeaderboard('all')">🇮🇳 All India</button>
+              <button class="btn btn-outline" style="font-size:0.8rem;padding:0.3rem 0.7rem;" onclick="App.filterLeaderboard('state')">📍 My State${(this.state.user && this.state.user.state) ? ' (' + this.state.user.state + ')' : ''}</button>
+            </span>
             <button class="btn btn-primary" style="background:#0284c7; border-color:#0284c7; font-weight:800; font-size:0.82rem; padding:0.4rem 0.9rem;" onclick="App.copyTelegramResult('${testId}')">
               📋 Share / Copy for Telegram
             </button>
@@ -5471,6 +5498,7 @@ ${eb.previewText || 'Sample preview chapter...'}
                 <tr>
                   <th>Rank</th>
                   <th>Candidate</th>
+                  <th>State (State Rank)</th>
                   <th>Score</th>
                   <th>Accuracy</th>
                   <th>Time Taken</th>
@@ -5481,10 +5509,11 @@ ${eb.previewText || 'Sample preview chapter...'}
                   const rankIcon = idx === 0 ? '🥇 #1' : (idx === 1 ? '🥈 #2' : (idx === 2 ? '🥉 #3' : `#${idx + 1}`));
                   const rowBg = idx === 0 ? 'background:#fefce8;' : (idx < 3 ? 'background:#f8fafc;' : '');
                   return `
-                    <tr style="${rowBg}">
+                    <tr style="${rowBg}" data-state="${att.state || ''}">
                       <td><strong>${rankIcon}</strong></td>
                       <td><strong>${att.studentName}</strong></td>
-                      <td><strong style="color:#0284c7;">${att.score}</strong> / ${att.maxMarks}</td>
+                      <td>${att.state || '-'}${att.stateRank ? ' (#' + att.stateRank + ')' : ''}</td>
+                      <td><strong style="color:#0284c7;">${att.score}</strong> / ${att.maxMarks} ${att.cutoffCleared ? '<span style="color:#15803d;font-weight:700;">✅</span>' : '<span style="color:#dc2626;font-weight:700;">❌</span>'}</td>
                       <td>${att.accuracy}%</td>
                       <td style="color:#64748b;">${att.timeSpentFormatted || `${att.timeSpentSeconds}s`}</td>
                     </tr>
@@ -5499,6 +5528,14 @@ ${eb.previewText || 'Sample preview chapter...'}
     } catch (e) {
       modalBody.innerHTML = `<div style="color:#dc2626; padding:1.5rem;">Error: ${e.message}</div>`;
     }
+  },
+
+  filterLeaderboard(mode) {
+    const myState = (this.state.user && this.state.user.state) || localStorage.getItem('skc_student_state') || '';
+    document.querySelectorAll('#generic-modal-body tr[data-state]').forEach(tr => {
+      tr.style.display = (mode === 'all' || (myState && tr.dataset.state === myState)) ? '' : 'none';
+    });
+    if (mode === 'state' && !myState) alert('Pehle login karke apna State chuno, phir State Rank dikhegi.');
   },
 
   async copyTelegramResult(testId) {
@@ -7173,6 +7210,10 @@ ${eb.previewText || 'Sample preview chapter...'}
               <input type="number" step="0.25" id="ept-pos" class="form-control" value="${test.positiveMarks || 1.0}">
             </div>
           </div>
+          <div class="form-group" style="margin-bottom:0.75rem;">
+            <label class="form-label">🎯 Cutoff Marks (result par dikhega)</label>
+            <input type="number" step="0.25" id="ept-cutoff" class="form-control" value="${test.cutoffMarks || Math.round((test.totalMarks||0)*0.6)}">
+          </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:1rem;">
             <div class="form-group">
               <label class="form-label">📑 Replace PDF Paper (Optional)</label>
@@ -7900,6 +7941,8 @@ ${eb.previewText || 'Sample preview chapter...'}
       formData.append('durationMinutes', document.getElementById('ept-duration').value);
       formData.append('totalMarks', document.getElementById('ept-marks').value);
       formData.append('positiveMarks', document.getElementById('ept-pos').value);
+      const cutEl = document.getElementById('ept-cutoff');
+      if (cutEl) formData.append('cutoffMarks', cutEl.value);
 
       const pdfInput = document.getElementById('ept-pdf');
       if (pdfInput && pdfInput.files && pdfInput.files[0]) {
@@ -8505,14 +8548,55 @@ ${eb.previewText || 'Sample preview chapter...'}
     this.openModal('generic-modal');
   },
 
-  launchHtmlQuiz(quizUrl, title) {
+  launchHtmlQuiz(quizUrl, title, testId, totalMarks, cutoffMarks) {
     if (!quizUrl) return alert('Quiz URL not available');
+    this._htmlTest = { testId: testId || '', title: title || 'Mock Test', totalMarks: totalMarks || 0, cutoffMarks: cutoffMarks || 0, submitted: false };
+    const rankBox = document.getElementById('html-quiz-rank');
+    if (rankBox) { rankBox.hidden = true; rankBox.innerHTML = ''; }
     const modal = document.getElementById('html-quiz-modal');
     const titleEl = document.getElementById('html-quiz-modal-title');
     const iframe = document.getElementById('html-quiz-iframe');
     if (titleEl) titleEl.innerText = title || 'Interactive Online CBT Exam';
     if (iframe) iframe.src = quizUrl;
     if (modal) modal.classList.add('open');
+  },
+
+  async handleHtmlMockResult(d) {
+    const meta = this._htmlTest;
+    if (!meta || !meta.testId || meta.submitted) return;
+    meta.submitted = true;
+    const box = document.getElementById('html-quiz-rank');
+    const user = this.state.user || {};
+    const show = (html) => { if (box) { box.hidden = false; box.innerHTML = html; } };
+    show('⏳ Rank gin rahe hain...');
+    try {
+      const res = await fetch('/api/tests/submit-attempt', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          testId: meta.testId, testTitle: meta.title,
+          studentName: user.name || d.name || 'Student',
+          studentPhone: user.phone || '',
+          state: user.state || localStorage.getItem('skc_student_state') || '',
+          score: d.score, maxMarks: d.maxMarks || meta.totalMarks,
+          correctCount: d.correct, incorrectCount: d.wrong, skipped: d.skipped,
+          accuracy: d.attempted ? Math.round(d.correct / d.attempted * 100) : 0,
+          timeSpentSeconds: d.timeSpentSeconds || 0,
+          timeSpentFormatted: d.timeSpentFormatted || ''
+        })
+      }).then(r => r.json());
+      if (!res.success) throw new Error(res.message || 'Rank save nahi hua');
+      const r = res.data;
+      const cut = r.cutoffCleared
+        ? '<strong style="color:#4ade80;">✅ Cutoff Clear!</strong>'
+        : '<strong style="color:#fca5a5;">❌ Cutoff se neeche</strong>';
+      show(`🏆 <strong>All India Rank #${r.rank}</strong> / ${r.totalParticipants} students`
+        + (r.stateRank ? ` &nbsp;•&nbsp; 📍 <strong>${r.state} Rank #${r.stateRank}</strong> / ${r.stateTotalParticipants}` : ' &nbsp;•&nbsp; State rank ke liye login me state chuno')
+        + `<br>📊 Score <strong>${r.score}/${r.maxMarks}</strong> &nbsp;•&nbsp; 🎯 Cutoff <strong>${r.cutoffMarks}</strong> &nbsp;•&nbsp; ${cut}`
+        + ` &nbsp;<button class="btn btn-outline" style="padding:0.2rem 0.6rem;font-size:0.8rem;" onclick="App.openLeaderboardModal('${meta.testId}')">Leaderboard dekho</button>`);
+    } catch (e) {
+      meta.submitted = false;
+      show('⚠️ Rank save nahi ho paya: ' + e.message);
+    }
   },
 
   closeHtmlQuiz() {
@@ -8567,6 +8651,10 @@ ${eb.previewText || 'Sample preview chapter...'}
   },
 
   bindEvents() {
+    window.addEventListener('message', (e) => {
+      const d = e.data;
+      if (d && d.type === 'skc-mock-result') this.handleHtmlMockResult(d);
+    });
     // Escape key closes modals
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
