@@ -923,8 +923,12 @@ app.get('/api/admin/test-attempts', requireAdmin, async (req, res) => {
 app.delete('/api/admin/test-attempts/:testId', requireAdmin, async (req, res) => {
   for (let i = 0; i < 6; i++) {
     try {
-      let attempts = await readAttempts();
-      attempts = attempts.filter(a => a.testId !== req.params.testId);
+      const attempts = await readAttempts();
+      // In-place: store version snapshot isi array object par hai,
+      // filter se naya array banega to version mismatch (409) hoga.
+      for (let k = attempts.length - 1; k >= 0; k--) {
+        if (attempts[k].testId === req.params.testId) attempts.splice(k, 1);
+      }
       await writeAttempts(attempts);
       return res.json({ success: true, message: 'Test attempts reset successfully' });
     } catch (e) {
