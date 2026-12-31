@@ -1559,7 +1559,6 @@ const App = {
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
           <h3 style="font-size:1.3rem; color:#0a192f; font-weight:800;">Detailed Answer Key & Explanations</h3>
-          ${this._cbtTestPdf ? `<button class="btn btn-primary" style="background:#f59e0b;border:none;color:#1e293b;font-weight:800;padding:0.55rem 1rem;" onclick="App.downloadWatermarkedPdf('${this._cbtTestPdf}')">⬇ Download PDF</button>` : ''}
           <button class="btn btn-defence" onclick="App.downloadWatermarkedPdf('/uploads/pdfs/airforce_intake_02_2025_group_x.pdf')">
             ⬇ Download Solved Paper with Watermark
           </button>
@@ -2951,12 +2950,6 @@ ${eb.previewText || 'Sample preview chapter...'}
           </div>
           <div style="display:flex; gap:0.5rem; align-items:center;">
             <span style="background:#138808; color:#fff; font-size:0.72rem; font-weight:800; padding:0.25rem 0.6rem; border-radius:4px;">🟢 CBT ACTIVE</span>
-            <button class="btn btn-primary" style="padding:0.4rem 0.85rem; font-size:0.8rem; background:#10b981; color:#fff; font-weight:800; border:none;" onclick="App.downloadTestFile('${this.cbtMockState.url}', '${this.cbtMockState.title.replace(/'/g, "\\'")}')">
-              ⬇ Download Test
-            </button>
-            <a href="${this.cbtMockState.url}" target="_blank" class="btn btn-primary" style="padding:0.4rem 0.85rem; font-size:0.8rem; background:#ff9933; color:#1e293b; text-decoration:none; font-weight:800; border:none;">
-              ⛶ Open Dedicated Tab
-            </a>
           </div>
         </div>
         <div style="width:100%; height:calc(100vh - 170px); min-height:620px; background:#f8fafc;">
@@ -8556,8 +8549,6 @@ ${eb.previewText || 'Sample preview chapter...'}
   launchHtmlQuiz(quizUrl, title, testId, totalMarks, cutoffMarks, pdfUrl) {
     if (!quizUrl) return alert('Quiz URL not available');
     this._htmlTest = { testId: testId || '', title: title || 'Mock Test', totalMarks: totalMarks || 0, cutoffMarks: cutoffMarks || 0, pdfUrl: pdfUrl || '', quizUrl: quizUrl || '', submitted: false };
-    const dlBtn = document.getElementById('html-quiz-download-btn');
-    if (dlBtn) { dlBtn.hidden = false; dlBtn.innerText = pdfUrl ? '⬇ Download PDF' : '⬇ Download Test'; }
     const rankBox = document.getElementById('html-quiz-rank');
     if (rankBox) { rankBox.hidden = true; rankBox.innerHTML = ''; }
     const modal = document.getElementById('html-quiz-modal');
@@ -8599,8 +8590,7 @@ ${eb.previewText || 'Sample preview chapter...'}
       show(`🏆 <strong>All India Rank #${r.rank}</strong> / ${r.totalParticipants} students`
         + (r.stateRank ? ` &nbsp;•&nbsp; 📍 <strong>${r.state} Rank #${r.stateRank}</strong> / ${r.stateTotalParticipants}` : ' &nbsp;•&nbsp; State rank ke liye login me state chuno')
         + `<br>📊 Score <strong>${r.score}/${r.maxMarks}</strong> &nbsp;•&nbsp; 🎯 Cutoff <strong>${r.cutoffMarks}</strong> &nbsp;•&nbsp; ${cut}`
-        + ` &nbsp;<button class="btn btn-outline" style="padding:0.2rem 0.6rem;font-size:0.8rem;" onclick="App.openLeaderboardModal('${meta.testId}')">Leaderboard dekho</button>`
-        + ` &nbsp;<button class="btn btn-primary" style="padding:0.2rem 0.6rem;font-size:0.8rem;background:#f59e0b;border:none;color:#1e293b;font-weight:800;" onclick="App.downloadCurrentTest()">${meta.pdfUrl ? '⬇ Download PDF' : '⬇ Download Test'}</button>`);
+        + ` &nbsp;<button class="btn btn-outline" style="padding:0.2rem 0.6rem;font-size:0.8rem;" onclick="App.openLeaderboardModal('${meta.testId}')">Leaderboard dekho</button>`);
     } catch (e) {
       meta.submitted = false;
       show('⚠️ Rank save nahi ho paya: ' + e.message);
@@ -8616,20 +8606,6 @@ ${eb.previewText || 'Sample preview chapter...'}
     }
   },
 
-  // Test screen se wahi test download: PDF hai to watermark PDF, nahi to
-  // test file khud (server attachment bhejta hai, phone me save ho jati hai).
-  downloadTestFile(fileUrl, title) {
-    if (!fileUrl) return alert('Is test ki download file available nahi hai.');
-    const a = document.createElement('a');
-    a.href = '/api/test/download?file=' + encodeURIComponent(fileUrl) + '&name=' + encodeURIComponent((title || 'SKC_Test').replace(/\s+/g, '_'));
-    a.download = '';
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  },
-  downloadCurrentTest() {
-    const m = this._htmlTest || {};
-    if (m.pdfUrl) return this.downloadWatermarkedPdf(m.pdfUrl);
-    return this.downloadTestFile(m.quizUrl, m.title);
-  },
   startHtmlMock(title) {
     const match = (this.state.freeTests || []).find(t => t.title === title || t.htmlUrl) || (this.state.freeTests || [])[0];
     if (match) {
