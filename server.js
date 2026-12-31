@@ -2276,18 +2276,18 @@ app.post('/api/admin/migrate-legacy-uploads', requireAdmin, async (req, res) => 
   const mapping = {};
   const failed = [];
   let bytes = 0;
-  for (const oldUrl of pending) {
-    if (bytes > 25 * 1024 * 1024) break;
+  const batch = pending.slice(0, Math.min(12, Math.max(1, Number(req.body?.limit) || 12)));
+  await Promise.all(batch.map(async (oldUrl) => {
     const rel = legacyUploadPath(oldUrl);
     const body = await fetchLegacyUpload(rel);
-    if (!body) { failed.push(oldUrl); continue; }
+    if (!body) { failed.push(oldUrl); return; }
     const blob = await put(rel, body, {
       access: 'public', token: BLOB_TOKEN, addRandomSuffix: false, allowOverwrite: true,
       contentType: (LEGACY_MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream').split(';')[0],
     });
     mapping[oldUrl] = blob.url;
     bytes += body.length;
-  }
+  }));
   if (Object.keys(mapping).length) {
     for (const [key, value] of Object.entries(db)) {
       let raw = JSON.stringify(value);
