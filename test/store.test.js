@@ -139,4 +139,29 @@ await check('file fallback reads/writes local JSON', async () => {
   assert.equal(again.users.length, 2);
 });
 
+// 9. Importing an OLD backup must not delete newer records (31 Dec bug:
+//    freeTests 4 -> 1 after a stale copy replaced the collection).
+await check('old backup import never deletes newer records', async () => {
+  const store = makeStore(dbFile);
+  const db = await store.readDb();
+  db.freeTests = [{ id: 'ft_new', title: 'New' }, { id: 'ft_a', title: 'A' }, { id: 'ft_b', title: 'B' }, { id: 'ft_c', title: 'C' }];
+  await store.writeDb(db);
+  await store.replaceDb({ academy: db.academy, freeTests: [{ id: 'ft_new', title: 'New (old copy)' }] });
+  const verify = await makeStore(dbFile).readDb();
+  assert.equal(verify.freeTests.length, 4, 'stale import must keep all 4 free tests');
+});
+
+// 10. A save dropping 2+ protected records at once is blocked; deleting
+//     one record still works.
+await check('bulk shrink save is blocked, single delete works', async () => {
+  const store = makeStore(dbFile);
+  const db = await store.readDb();
+  db.freeTests = db.freeTests.slice(0, 1);
+  await assert.rejects(() => store.writeDb(db), StoreConflictError);
+  const db2 = await store.readDb();
+  db2.freeTests = db2.freeTests.slice(0, 3);
+  await store.writeDb(db2);
+  assert.equal((await makeStore(dbFile).readDb()).freeTests.length, 3);
+});
+
 console.log(`\nAll ${passed} store tests passed.`);
