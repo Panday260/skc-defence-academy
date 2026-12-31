@@ -1239,7 +1239,7 @@ const App = {
                   <span style="font-size:0.8rem; color:#854d0e;">Marks: ${hm.totalMarks || 50} • Time Limit: ${hm.durationMinutes || 45} Mins • Instant Result</span>
                 </div>
                 <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap;">
-                  <button class="btn btn-primary" style="padding:0.4rem 0.9rem; font-size:0.82rem; background:#10b981; border-color:#10b981;" onclick="${hm.htmlUrl ? `App.launchHtmlQuiz('${hm.htmlUrl}', '${(hm.title || 'CBT Mock').replace(/'/g, "\\'")}')` : `App.startHtmlMock('${(hm.title || '').replace(/'/g, "\\'")}')`}">
+                  <button class="btn btn-primary" style="padding:0.4rem 0.9rem; font-size:0.82rem; background:#10b981; border-color:#10b981;" onclick="${hm.htmlUrl ? `App.launchHtmlQuiz('${hm.htmlUrl}', '${(hm.title || 'CBT Mock').replace(/'/g, "\\'")}', '${hm.id || ''}', ${hm.totalMarks || 0}, ${hm.cutoffMarks || 0}, '${hm.pdfUrl || ''}')` : `App.startHtmlMock('${(hm.title || '').replace(/'/g, "\\'")}')`}">
                     ▶ Start CBT Test
                   </button>
                   ${hm.pdfUrl ? `
@@ -1481,13 +1481,14 @@ const App = {
 
     // 1. Prefer interactive uploaded HTML Quiz if no structured CBT JSON questions exist (or HTML mock mode)
     if (test.htmlUrl && !hasQuestions) {
-      this.launchHtmlQuiz(test.htmlUrl, test.title);
+      this.launchHtmlQuiz(test.htmlUrl, test.title, test.id, test.totalMarks || 0, test.cutoffMarks || 0, test.pdfUrl || '');
       return;
     }
 
     // 2. If structured CBT questions exist, start the CBT Online Test Engine
     if (hasQuestions) {
       this.navigateTo('test-viewport');
+      this._cbtTestPdf = test.pdfUrl || ''; this._cbtTestTitle = test.title || '';
       window.cbtEngineInstance = new CBTTestEngine(test, (result) => {
         App.showScorecard(result);
       });
@@ -1497,7 +1498,7 @@ const App = {
 
     // 3. Fallback if test only has an HTML URL or PDF Paper attached
     if (test.htmlUrl) {
-      this.launchHtmlQuiz(test.htmlUrl, test.title);
+      this.launchHtmlQuiz(test.htmlUrl, test.title, test.id, test.totalMarks || 0, test.cutoffMarks || 0, test.pdfUrl || '');
       return;
     }
     if (test.pdfUrl) {
@@ -1558,6 +1559,7 @@ const App = {
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
           <h3 style="font-size:1.3rem; color:#0a192f; font-weight:800;">Detailed Answer Key & Explanations</h3>
+          ${this._cbtTestPdf ? `<button class="btn btn-primary" style="background:#f59e0b;border:none;color:#1e293b;font-weight:800;padding:0.55rem 1rem;" onclick="App.downloadWatermarkedPdf('${this._cbtTestPdf}')">⬇ Download PDF</button>` : ''}
           <button class="btn btn-defence" onclick="App.downloadWatermarkedPdf('/uploads/pdfs/airforce_intake_02_2025_group_x.pdf')">
             ⬇ Download Solved Paper with Watermark
           </button>
@@ -1731,7 +1733,7 @@ const App = {
                 <div style="margin-top:auto;">
                   ${isPurchased ? `
                     <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-                      <button class="btn btn-primary" style="flex:1;" onclick="${t.htmlUrl ? `App.launchHtmlQuiz('${t.htmlUrl}', '${(t.title || 'Mock Test').replace(/'/g, "\\'")}', '${t.id}', ${t.totalMarks || 0}, ${t.cutoffMarks || 0})` : `App.launchTest('${t.id}')`}">
+                      <button class="btn btn-primary" style="flex:1;" onclick="${t.htmlUrl ? `App.launchHtmlQuiz('${t.htmlUrl}', '${(t.title || 'Mock Test').replace(/'/g, "\\'")}', '${t.id}', ${t.totalMarks || 0}, ${t.cutoffMarks || 0}, '${t.pdfUrl || ''}')` : `App.launchTest('${t.id}')`}">
                         ▶ Attempt Mock
                       </button>
                       <button class="btn btn-outline" style="padding:0.45rem 0.7rem; font-size:0.82rem;" title="Leaderboard / Rank dekho" onclick="App.openLeaderboardModal('${t.id}')">🏆 Rank</button>
@@ -2249,15 +2251,15 @@ ${eb.previewText || 'Sample preview chapter...'}
               ⭐ Flagship Program • Dual Mastery
             </span>
             <span style="font-size:0.75rem; background:#e0f2fe; color:#0369a1; font-weight:700; padding:0.15rem 0.5rem; border-radius:12px;">
-              📁 17 CBT Mocks • 27 Lecture PDFs
+              📁 60 CBT Mocks • 27 Lecture PDFs
             </span>
           </div>
           <h3 style="font-size:1.3rem; color:#0a192f; margin:0.35rem 0;">Airforce GD + SRT Special Batch</h3>
           <p style="color:#475569; font-size:0.88rem; margin-bottom:1rem;">
-            Comprehensive Phase-II master program organized into PW-style dedicated sections: 17 full-length CBT HTML mock tests, 27 official lecture notes PDFs, YouTube classes, and top GD speaking scripts.
+            Comprehensive Phase-II master program organized into PW-style dedicated sections: 60 full-length CBT HTML mock tests, 27 official lecture notes PDFs, YouTube classes, and top GD speaking scripts.
           </p>
           <ul class="card-meta-list" style="margin-bottom:1.5rem;">
-            <li><span>✓</span> 🖥️ 17 Full-Length CBT SRT Mock Tests (45 Qs / 30 Mins Bilingual)</li>
+            <li><span>✓</span> 🖥️ 60 Full-Length CBT SRT Mock Tests (35 Qs / 30 Mins Bilingual)</li>
             <li><span>✓</span> 📑 27 Official SRT Class PDFs (Classes 01 to 27 with Solved Examples)</li>
             <li><span>✓</span> 🗣️ Top 30+ Trending Defence GD Topics with English Scripts</li>
             <li><span>✓</span> 📹 Video Classes & Officer-Like-Qualities (OLQ) Evaluation</li>
@@ -2289,18 +2291,18 @@ ${eb.previewText || 'Sample preview chapter...'}
         <div class="batch-box highlight" style="border: 2px solid #10b981; background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">
             <span class="batch-badge" style="background:#10b981; color:#fff; font-weight:800;">
-              ⭐ SRT Special • 17 CBTs + 27 PDFs
+              ⭐ SRT Special • 60 CBTs + 27 PDFs
             </span>
             <span style="font-size:0.75rem; background:#dcfce7; color:#15803d; font-weight:700; padding:0.15rem 0.5rem; border-radius:12px;">
-              📁 17 CBT Mocks • 27 PDFs
+              📁 60 CBT Mocks • 27 PDFs
             </span>
           </div>
           <h3 style="font-size:1.3rem; color:#0a192f; margin:0.35rem 0;">AIRFORCE SRT Special Batch</h3>
           <p style="color:#475569; font-size:0.88rem; margin-bottom:1rem;">
-            Dedicated Situation Reaction Test (SRT) specialization batch. Features 17 full-length CBT simulation tests, 27 official lecture notes PDFs, and psychological score assessment under 30-min time limits.
+            Dedicated Situation Reaction Test (SRT) specialization batch. Features 60 full-length CBT simulation tests, 27 official lecture notes PDFs, and psychological score assessment under 30-min time limits.
           </p>
           <ul class="card-meta-list" style="margin-bottom:1.5rem;">
-            <li><span>✓</span> 🖥️ 17 Full-Length CBT SRT Mock Tests with Bilingual Engine</li>
+            <li><span>✓</span> 🖥️ 60 Full-Length CBT SRT Mock Tests with Bilingual Engine</li>
             <li><span>✓</span> 📑 27 Official SRT Class PDFs (Classes 01 to 27 Solved Scenarios)</li>
             <li><span>✓</span> ⏱️ Strict 30-Minute Real Exam Environment & Instant Result</li>
             <li><span>✓</span> 🧠 Psychological Recommendation & 15 OLQ Assessment</li>
@@ -2486,7 +2488,7 @@ ${eb.previewText || 'Sample preview chapter...'}
             ${isPending ? `
               आपका इस बैच में शामिल होने का अनुरोध प्राप्त हो चुका है। डायरेक्टर <strong>शुभम सर (Shubham Sir)</strong> द्वारा वेरिफिकेशन और परमिशन देने के बाद ही यह क्लासरूम खुलेगी।
             ` : `
-              इस प्रीमियम क्लासरूम में <strong>17 फुल-लेंथ CBT सिमुलेशन टेस्ट</strong>, <strong>27 क्लास नोट्स PDFs</strong> और विशेष सामग्री शामिल है। इस बैच में कोई भी छात्र बिना डायरेक्टर / एडमिन की अनुमति के प्रवेश नहीं कर सकता।
+              इस प्रीमियम क्लासरूम में <strong>60 फुल-लेंथ CBT सिमुलेशन टेस्ट</strong>, <strong>27 क्लास नोट्स PDFs</strong> और विशेष सामग्री शामिल है। इस बैच में कोई भी छात्र बिना डायरेक्टर / एडमिन की अनुमति के प्रवेश नहीं कर सकता।
             `}
           </p>
 
@@ -2550,7 +2552,7 @@ ${eb.previewText || 'Sample preview chapter...'}
               </div>
               <h3 style="font-size:1.3rem; margin:0 0 0.35rem; color:#fff; font-weight:800;">${batch.title}</h3>
               <p style="font-size:0.85rem; color:#cbd5e1; margin:0 0 0.6rem; max-width:650px;">
-                ${batch.description || 'Complete Phase-II preparation with 17 CBT simulation tests, 27 lecture notes PDFs, and structured discussion frameworks.'}
+                ${batch.description || 'Complete Phase-II preparation with 60 CBT simulation tests, 27 lecture notes PDFs, and structured discussion frameworks.'}
               </p>
               <div style="display:flex; gap:0.5rem; flex-wrap:wrap; font-size:0.78rem;">
                 <span style="background:rgba(56,189,248,0.2); color:#7dd3fc; padding:0.2rem 0.55rem; border-radius:6px; font-weight:700;">
@@ -2944,11 +2946,14 @@ ${eb.previewText || 'Sample preview chapter...'}
             </button>
             <div>
               <strong style="font-size:1.05rem; display:block; color:#fff;">${this.cbtMockState.title}</strong>
-              <span style="font-size:0.75rem; color:#cbd5e1;">Airforce Phase-II CBT Simulation Engine • 45 Scenarios / 30 Mins</span>
+              <span style="font-size:0.75rem; color:#cbd5e1;">Airforce Phase-II CBT Simulation Engine • 35 Scenarios / 30 Mins</span>
             </div>
           </div>
           <div style="display:flex; gap:0.5rem; align-items:center;">
             <span style="background:#138808; color:#fff; font-size:0.72rem; font-weight:800; padding:0.25rem 0.6rem; border-radius:4px;">🟢 CBT ACTIVE</span>
+            <button class="btn btn-primary" style="padding:0.4rem 0.85rem; font-size:0.8rem; background:#10b981; color:#fff; font-weight:800; border:none;" onclick="App.downloadTestFile('${this.cbtMockState.url}', '${this.cbtMockState.title.replace(/'/g, "\\'")}')">
+              ⬇ Download Test
+            </button>
             <a href="${this.cbtMockState.url}" target="_blank" class="btn btn-primary" style="padding:0.4rem 0.85rem; font-size:0.8rem; background:#ff9933; color:#1e293b; text-decoration:none; font-weight:800; border:none;">
               ⛶ Open Dedicated Tab
             </a>
@@ -4370,7 +4375,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         enrolledItems.unshift({
           id: 'phase2_1',
           title: 'Airforce GD + SRT Special Batch (Flagship)',
-          description: '17 Full-Length CBT SRT Mocks, 27 Official Lecture PDFs, and GD scripts.',
+          description: '60 Full-Length CBT SRT Mocks, 27 Official Lecture PDFs, and GD scripts.',
           isPhase2: true
         });
       }
@@ -4378,7 +4383,7 @@ ${eb.previewText || 'Sample preview chapter...'}
         enrolledItems.unshift({
           id: 'phase2_2',
           title: 'AIRFORCE SRT Special Batch',
-          description: '17 Full-Length CBT Simulation Tests & 27 Official Lecture Notes PDFs.',
+          description: '60 Full-Length CBT Simulation Tests & 27 Official Lecture Notes PDFs.',
           isPhase2: true
         });
       }
@@ -8548,9 +8553,11 @@ ${eb.previewText || 'Sample preview chapter...'}
     this.openModal('generic-modal');
   },
 
-  launchHtmlQuiz(quizUrl, title, testId, totalMarks, cutoffMarks) {
+  launchHtmlQuiz(quizUrl, title, testId, totalMarks, cutoffMarks, pdfUrl) {
     if (!quizUrl) return alert('Quiz URL not available');
-    this._htmlTest = { testId: testId || '', title: title || 'Mock Test', totalMarks: totalMarks || 0, cutoffMarks: cutoffMarks || 0, submitted: false };
+    this._htmlTest = { testId: testId || '', title: title || 'Mock Test', totalMarks: totalMarks || 0, cutoffMarks: cutoffMarks || 0, pdfUrl: pdfUrl || '', quizUrl: quizUrl || '', submitted: false };
+    const dlBtn = document.getElementById('html-quiz-download-btn');
+    if (dlBtn) { dlBtn.hidden = false; dlBtn.innerText = pdfUrl ? '⬇ Download PDF' : '⬇ Download Test'; }
     const rankBox = document.getElementById('html-quiz-rank');
     if (rankBox) { rankBox.hidden = true; rankBox.innerHTML = ''; }
     const modal = document.getElementById('html-quiz-modal');
@@ -8592,7 +8599,8 @@ ${eb.previewText || 'Sample preview chapter...'}
       show(`🏆 <strong>All India Rank #${r.rank}</strong> / ${r.totalParticipants} students`
         + (r.stateRank ? ` &nbsp;•&nbsp; 📍 <strong>${r.state} Rank #${r.stateRank}</strong> / ${r.stateTotalParticipants}` : ' &nbsp;•&nbsp; State rank ke liye login me state chuno')
         + `<br>📊 Score <strong>${r.score}/${r.maxMarks}</strong> &nbsp;•&nbsp; 🎯 Cutoff <strong>${r.cutoffMarks}</strong> &nbsp;•&nbsp; ${cut}`
-        + ` &nbsp;<button class="btn btn-outline" style="padding:0.2rem 0.6rem;font-size:0.8rem;" onclick="App.openLeaderboardModal('${meta.testId}')">Leaderboard dekho</button>`);
+        + ` &nbsp;<button class="btn btn-outline" style="padding:0.2rem 0.6rem;font-size:0.8rem;" onclick="App.openLeaderboardModal('${meta.testId}')">Leaderboard dekho</button>`
+        + ` &nbsp;<button class="btn btn-primary" style="padding:0.2rem 0.6rem;font-size:0.8rem;background:#f59e0b;border:none;color:#1e293b;font-weight:800;" onclick="App.downloadCurrentTest()">${meta.pdfUrl ? '⬇ Download PDF' : '⬇ Download Test'}</button>`);
     } catch (e) {
       meta.submitted = false;
       show('⚠️ Rank save nahi ho paya: ' + e.message);
@@ -8608,6 +8616,20 @@ ${eb.previewText || 'Sample preview chapter...'}
     }
   },
 
+  // Test screen se wahi test download: PDF hai to watermark PDF, nahi to
+  // test file khud (server attachment bhejta hai, phone me save ho jati hai).
+  downloadTestFile(fileUrl, title) {
+    if (!fileUrl) return alert('Is test ki download file available nahi hai.');
+    const a = document.createElement('a');
+    a.href = '/api/test/download?file=' + encodeURIComponent(fileUrl) + '&name=' + encodeURIComponent((title || 'SKC_Test').replace(/\s+/g, '_'));
+    a.download = '';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  },
+  downloadCurrentTest() {
+    const m = this._htmlTest || {};
+    if (m.pdfUrl) return this.downloadWatermarkedPdf(m.pdfUrl);
+    return this.downloadTestFile(m.quizUrl, m.title);
+  },
   startHtmlMock(title) {
     const match = (this.state.freeTests || []).find(t => t.title === title || t.htmlUrl) || (this.state.freeTests || [])[0];
     if (match) {

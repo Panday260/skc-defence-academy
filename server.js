@@ -71,6 +71,12 @@ function ensureDbReady() {
   return dbReadyPromise;
 }
 app.use('/api', async (req, res, next) => {
+  // Data-loss guard: on Vercel the filesystem is ephemeral. If the
+  // permanent DB is not configured there, refuse API work loudly instead
+  // of "saving" to files that vanish on the next redeploy.
+  if (IS_VERCEL && store.mode !== 'turso') {
+    return res.status(503).json({ success: false, message: 'Permanent database configured nahi hai. Data save nahi hoga, isliye kuch save nahi kiya gaya.' });
+  }
   try {
     await ensureDbReady();
     next();
@@ -2015,6 +2021,45 @@ function toWinAnsiSafe(str, fallback = 'SKC DEFENCE') {
   const cleaned = String(str || '').replace(/[^\x20-\x7E]/g, '').trim();
   return cleaned || fallback;
 }
+
+
+// Download the test file itself (SRT/HTML mock ya PDF) as an attachment,
+// taaki student test screen se wahi test phone me save kar sake. Sirf
+// apni Blob storage ya /uploads path allowed hai (open proxy nahi).
+app.get('/api/test/download', async (req, res) => {
+  try {
+    const fileStr = String(req.query.file || '');
+    if (!fileStr) return res.status(400).send('File parameter missing');
+    let bytes = null;
+    let ext = '.html';
+    if (/^https:\/\//.test(fileStr)) {
+      const url = new URL(fileStr);
+      if (!/\.public\.blob\.vercel-storage\.com$/.test(url.hostname)) {
+        return res.status(400).send('Invalid file source');
+      }
+      const resp = await fetch(url);
+      if (!resp.ok) return res.status(404).send('Test file not found');
+      bytes = Buffer.from(await resp.arrayBuffer());
+      ext = path.extname(url.pathname) || '.html';
+    } else if (fileStr.startsWith('/uploads/') && !fileStr.includes('..')) {
+      const host = req.headers['x-forwarded-host'] || req.headers.host;
+      const proto = req.headers['x-forwarded-proto'] || 'https';
+      const resp = await fetch(`${proto}://${host}${fileStr}`);
+      if (!resp.ok) return res.status(404).send('Test file not found');
+      bytes = Buffer.from(await resp.arrayBuffer());
+      ext = path.extname(fileStr) || '.html';
+    } else {
+      return res.status(400).send('Invalid file source');
+    }
+    const safeName = String(req.query.name || 'SKC_Test').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) || 'SKC_Test';
+    res.set('Content-Type', ext === '.pdf' ? 'application/pdf' : 'text/html; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="${safeName}${ext}"`);
+    return res.send(bytes);
+  } catch (err) {
+    console.error('Test download failed:', err.message);
+    return res.status(500).send('Download nahi ho paya, dobara try karo.');
+  }
+});
 
 app.get('/api/pdf/download', async (req, res) => {
   try {
