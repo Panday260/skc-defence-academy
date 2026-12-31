@@ -2211,7 +2211,102 @@ app.post('/api/upload/client-token', async (req, res) => {
   }
 });
 
-// 16C. Admin health/counts for cutover verification (no student details).
+// 16C. Legacy uploads (31 Dec 2026 fix): purani files jo abhi bhi
+// "/uploads/..." relative URL par hain, wo pehle Vercel rewrite se purani
+// Render site par jaati thi — Render free tier slow wake + "Too Many
+// Requests" (429) deta tha, isliye SRT mock kaale screen par atak jata tha.
+// Ab ye files GitHub repo (jahan ye pehle se hain) se sahi content-type ke
+// saath serve hoti hain aur CDN par cache hoti hain; Render par nirbharta
+// khatm. Saath me admin migrate endpoint inhe Vercel Blob permanent storage
+// par le jaakar DB ke URL badal deta hai, uske baad ye raasta sirf purane
+// bache hue linkon ke liye safety-net rahega.
+const LEGACY_UPLOAD_FOLDERS = new Set(['pdfs', 'selections', 'quizzes', 'courses', 'html_mocks', 'srt_mocks', 'srt_pdfs']);
+const LEGACY_MIME = {
+  '.pdf': 'application/pdf', '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif',
+};
+function legacyUploadPath(reqPath) {
+  const m = /^\/uploads\/([a-z_]+)\/(.+)$/.exec(reqPath);
+  if (!m || !LEGACY_UPLOAD_FOLDERS.has(m[1])) return null;
+  const rel = decodeURIComponent(m[2]);
+  if (!rel || rel.includes('..') || rel.startsWith('/')) return null;
+  return `uploads/${m[1]}/${rel}`;
+}
+async function fetchLegacyUpload(relPath) {
+  const encoded = relPath.split('/').map(encodeURIComponent).join('/');
+  const sources = [
+    `https://raw.githubusercontent.com/Panday260/skc-defence-academy/main/public/${encoded}`,
+    `https://skc-defence-academy.onrender.com/${encoded}`,
+  ];
+  for (const src of sources) {
+    try {
+      const r = await fetch(src, { signal: AbortSignal.timeout(45000) });
+      if (r.ok) return Buffer.from(await r.arrayBuffer());
+    } catch (_) { /* agla source try karo */ }
+  }
+  return null;
+}
+app.get('/uploads/:folder/*splat', async (req, res) => {
+  const rel = legacyUploadPath(req.path);
+  if (!rel) return res.status(404).send('Not found');
+  const body = await fetchLegacyUpload(rel);
+  if (!body) return res.status(404).send('Not found');
+  res.set('Content-Type', LEGACY_MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream');
+  res.set('Cache-Control', 'public, max-age=86400, s-maxage=31536000, immutable');
+  res.send(body);
+});
+
+// Admin: legacy "/uploads/..." files ko ek-ek batch me Vercel Blob par
+// migrate karke DB ke URL permanent Blob URL se badal do. Idempotent hai —
+// jo URL pehle se Blob ka hai wo chhootta nahi; dobara chalane par sirf
+// bachi hui files jaati hain. Ek call me ~25MB tak, taaki function timeout
+// na ho. Data ka koi record delete/change nahi hota, sirf file ka pata
+// badalta hai.
+app.post('/api/admin/migrate-legacy-uploads', requireAdmin, async (req, res) => {
+  if (!BLOB_TOKEN) return res.status(503).json({ success: false, message: 'Blob storage configured nahi hai.' });
+  const db = await readDb();
+  const found = new Set();
+  for (const value of Object.values(db)) {
+    const raw = JSON.stringify(value);
+    for (const m of raw.matchAll(/"(\/uploads\/[a-z_]+\/[^"]+)"/g)) found.add(m[1]);
+  }
+  const pending = [...found].filter((u) => legacyUploadPath(u));
+  const { put } = await import('@vercel/blob');
+  const mapping = {};
+  const failed = [];
+  let bytes = 0;
+  for (const oldUrl of pending) {
+    if (bytes > 25 * 1024 * 1024) break;
+    const rel = legacyUploadPath(oldUrl);
+    const body = await fetchLegacyUpload(rel);
+    if (!body) { failed.push(oldUrl); continue; }
+    const blob = await put(rel, body, {
+      access: 'public', token: BLOB_TOKEN, addRandomSuffix: false, allowOverwrite: true,
+      contentType: (LEGACY_MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream').split(';')[0],
+    });
+    mapping[oldUrl] = blob.url;
+    bytes += body.length;
+  }
+  if (Object.keys(mapping).length) {
+    for (const [key, value] of Object.entries(db)) {
+      let raw = JSON.stringify(value);
+      const before = raw;
+      for (const [oldUrl, newUrl] of Object.entries(mapping)) raw = raw.split(`"${oldUrl}"`).join(`"${newUrl}"`);
+      if (raw !== before) db[key] = JSON.parse(raw);
+    }
+    await writeDb(db);
+  }
+  res.json({
+    success: true,
+    migrated: Object.keys(mapping).length,
+    remaining: pending.length - Object.keys(mapping).length - failed.length,
+    failed,
+    mb: Math.round(bytes / 1024 / 1024 * 10) / 10,
+  });
+});
+
+// 16D. Admin health/counts for cutover verification (no student details).
 app.get('/api/admin/health', requireAdmin, async (req, res) => {
   const db = await readDb();
   const counts = {};

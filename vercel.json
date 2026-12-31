@@ -9,31 +9,31 @@
   "rewrites": [
     {
       "source": "/uploads/pdfs/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/pdfs/$1"
+      "destination": "/api/index"
     },
     {
       "source": "/uploads/selections/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/selections/$1"
+      "destination": "/api/index"
     },
     {
       "source": "/uploads/quizzes/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/quizzes/$1"
+      "destination": "/api/index"
     },
     {
       "source": "/uploads/courses/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/courses/$1"
+      "destination": "/api/index"
     },
     {
       "source": "/uploads/html_mocks/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/html_mocks/$1"
+      "destination": "/api/index"
     },
     {
       "source": "/uploads/srt_mocks/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/srt_mocks/$1"
+      "destination": "/api/index"
     },
     {
       "source": "/uploads/srt_pdfs/(.*)",
-      "destination": "https://skc-defence-academy.onrender.com/uploads/srt_pdfs/$1"
+      "destination": "/api/index"
     },
     {
       "destination": "/api/index",
